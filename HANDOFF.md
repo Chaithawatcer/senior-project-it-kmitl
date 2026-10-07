@@ -1,7 +1,7 @@
 # HANDOFF — Omnissiah (AI-Driven SOC Copilot)
 
 เอกสารส่งต่องาน สำหรับ **เพื่อนในทีมที่มาทำต่อ** และ **AI assistant ที่รับ context ใหม่**
-อัปเดตล่าสุด: 2026-09-21 (เพิ่ม §0.6 — proactive playbook เจาะจงรายเทคนิค + รายการที่ต้องแก้จากรีวิว output จริง บนบรานช์ `proactive-pipeline-1-2-3`)
+อัปเดตล่าสุด: 2026-10-04 (เพิ่ม §0.7 — เทียบ flow เชิงรับ/เชิงรุก แล้วแก้ stance ของ chunk, MITRE ตาม phase, query เชิงรุก, เปลี่ยน embedding เป็น multilingual-e5-small บนบรานช์ `proactive-pipeline-1-2-3`)
 
 > ถ้าคุณเป็น AI assistant: อ่านไฟล์นี้ให้จบก่อนแก้โค้ด ส่วน §4 (ข้อตกลงที่ห้ามพัง) คือสิ่งที่แก้ผิดแล้วระบบพังเงียบ ๆ โดยไม่ error
 
@@ -192,7 +192,7 @@ Windows/Git Bash บางเครื่อง (`UnicodeEncodeError` จาก 
 
 ---
 
-## 0.6 รอบล่าสุด — proactive playbook เจาะจงรายเทคนิค + งานที่ต้องแก้จากการรีวิว output จริง ⭐ ล่าสุด
+## 0.6 proactive playbook เจาะจงรายเทคนิค + งานที่ต้องแก้จากการรีวิว output จริง
 
 ### (ก) แก้แล้วรอบนี้: playbook ใบหนึ่งมี technique อื่นปน
 
@@ -230,6 +230,80 @@ technique เข้า LLM (และ KB ไม่มี T1078.002 เลย LLM
 | 7 | ~~**เอกสารค้างว่าเป็น 3 phase**~~ ✅ **แก้แล้ว** — §3, §4.2 ของไฟล์นี้, `USAGE.md` และคอมเมนต์ใน `api.py` เป็น 5 phase แล้ว | — | เหลือ: playbook เชิงรับ 3 ไฟล์ที่ root (`playbooks/01`–`03`) ยังไม่มี `## Phase: preparation` / `detection_analysis` — เพิ่มแล้วรัน `01_ingest.py` ใหม่ |
 | 8 | **KB ไม่มีข้อมูล T1078.002** (Valid Accounts: Domain Accounts) | มี `mitre/t1078_mitigations.md` (parent T1078) แต่ technique match เป็น substring ทางเดียว — child ไม่ match parent (§5) | เพิ่มไฟล์ defense ของ T1078.002 แล้วรัน `01_ingest.py` ใหม่ — ถ้าไม่เพิ่ม ใบนี้จะมีแต่ ⚠️ (ถูกต้องตาม §4.3 แต่ใช้งานไม่ได้) |
 
+> **สถานะหลัง §0.7:** ข้อ 1 ✅ แก้แล้วด้วย `stance` (ไม่ใช่ทาง prompt — ทดลองแล้วว่า LLM ทำตาม chunk มากกว่า instruction) ·
+> ข้อ 2 🟡 ลดลงฝั่งเชิงรุก (MITRE ไม่ซ้ำทุก phase แล้ว) แต่ฝั่งเชิงรับยังซ้ำเพราะมาจาก IR playbook + defense guide ·
+> ข้อ 3–6, 8 ยังค้าง
+
+---
+
+## 0.7 รอบล่าสุด — เทียบ flow เชิงรับ/เชิงรุก แล้วแก้ retrieval + KB + เปลี่ยน embedding model ⭐ ล่าสุด
+
+ทำเมื่อ 2026-10-03 ถึง 04 บนบรานช์ `proactive-pipeline-1-2-3` **ทุกอย่างในหัวข้อนี้ยังไม่ commit**
+ที่มา: อาจารย์ให้ทำรายงานเปรียบเทียบว่าถ้า generate playbook เดียวกันจากสอง flow จะได้ chunk อะไร และ instruction ที่ต่างกันทำให้ผลต่างกันตรงไหน
+
+### (ก) วิธีทดลอง
+
+- technique **T1003** — มี KB รองรับทั้งสองฝั่ง และอยู่ใน MISP event ที่ workflow เลือก (T1110.001 ของ mock เดิมไม่มีใน MISP เลย)
+- เชิงรุก: **MISP local event 1683** ผ่านโค้ดของ node `Normalize MISP Events` + `Split by Technique` จริง (รันด้วย Node.js)
+- เชิงรับ: alert รูปแบบเดียวกับ `Mock Wazuh Alert` แต่เป็น T1003 (Sysmon 10 เปิด lsass.exe บน DC01, `svc_backup`) — **สร้างขึ้นเพื่อการทดลอง** mock ใน workflow ไม่ได้แก้
+- retrieval/prompt ใช้ `/retrieve` และ logic `Build Prompt` ของจริง แล้วส่ง Gemini ด้วย config เดียวกับ node `Gemini Generate` ครบ 5 phase × 2 flow ทุกรอบที่แก้
+- สคริปต์และผลทั้งหมดอยู่ที่ `reports/flow-compare/` (**ไม่ขึ้น git** — อยู่ใน `.gitignore`) รายงานอยู่ใน claude.ai artifact ของ son 2 เล่ม: **เล่ม 1** "เปรียบเทียบ Flow เชิงรับ vs เชิงรุก — Chunk และ Instruction (T1003, ข่าวจาก MISP)" (เทียบสอง flow ด้วยระบบปัจจุบัน ใช้นำเสนอ — รันใหม่ 2026-10-04 ผลดิบที่ `reports/flow-compare/out-latest/`) และ **เล่ม 2** "การปรับปรุง Retrieval และ KB หลังเทียบ Flow (T1003)" (ผลก่อน/หลังของทุกการแก้ในหัวข้อนี้) — PDF ทั้งสองเล่มอยู่ที่ `reports/export/`
+
+### (ข) ข้อค้นพบหลักจากรอบ baseline (ก่อนแก้)
+
+1. **เมื่อ instruction กับ chunk ขัดกัน LLM ทำตาม chunk** — Part 3 เชิงรุกเขียน isolate host / reset krbtgt / เก็บหลักฐาน 3 จาก 5 แถว ทั้งที่ prompt บอกสองครั้งว่ายังไม่ถูกโจมตี เพราะ defense guide เขียน phase containment เป็นการตอบสนองเหตุ (กรอง `doc_type` ไม่ช่วย)
+2. **MITRE chunk ซ้ำทุก phase** — 4–7 ข้อความต่อไฟล์ถูกคัดลอกครบ 5 phase (190 chunk) → M1043 ติดทุก phase, M1017 ทุก Part เชิงรุก → playbook เขียนเรื่องเดิมซ้ำ
+3. **query เชิงรุกใช้หัวข้อ event ทั้งเส้น** ("…Kerberoast → DCSync → Golden Ticket → ransomware") ดึงเนื้อหา domain compromise ขึ้นอันดับ 1
+4. **all-MiniLM-L6-v2 อ่านภาษาไทยไม่ได้** — ข้อความไทยทุกช่วงกลายเป็น `[UNK]` (defense มีอักษรไทย 50%) และตัดที่ 256 token (MITRE ถูกตัดทั้ง 58 chunk)
+5. **ประโยคกำกวมใน KB ทำให้ LLM เขียนผิด** — `02_credential_dumping.md` "Credential Guard/WDigest ถูกปิดใช้" → Phase 5 เขียนว่าให้ยืนยันว่า Credential Guard ถูกปิด
+6. **ตัดที่ `n_results=30` ก่อนกรอง technique** ทำ chunk ที่ตรงหลุด เมื่อ technique มีเนื้อหาน้อย (รอบ mock T1110.001 หลุด 12 chunk, 7/10 กรณีได้ไม่ครบ 5) — T1003 ไม่โดน
+7. Gemini พิมพ์คำเพี้ยนแทบทุกรอบ (อักษรอาหรับ/เกาหลี/ญี่ปุ่น/ฮินดีปน) — ไม่เกี่ยวกับ retrieval
+
+### (ค) สิ่งที่แก้
+
+| เรื่อง | ไฟล์ | รายละเอียด |
+|---|---|---|
+| ประโยค WDigest | `playbooks/02_credential_dumping.md` บรรทัด 80 | "Credential Guard **เปิดใช้งานแล้ว** และ WDigest **ถูกปิด**" — รันซ้ำแล้วผลถูกความหมาย |
+| **stance ของ chunk** (§4.8) | `01_ingest.py`, `playbooks/defense/*.md` 7 ไฟล์ | ป้าย `{reactive}` ท้ายหัวข้อ Sub → metadata `stance`; ไม่มีป้าย: playbook = `reactive`, mitre = `proactive`, defense = `both` · ติดป้าย 26/98 Sub (เปลี่ยนแค่บรรทัดหัวข้อ) |
+| retrieval กรอง stance | `api.py` `/retrieve`, `n8n-workflow-proactive.json` node `Retrieve Chunks` | `RetrieveRequest.stances` → เงื่อนไข `stance $in` ที่ Chroma · เชิงรุกส่ง `["proactive","both"]` · เชิงรับไม่กรอง (ใช้ได้ทุก chunk ตามตั้งใจ) |
+| MITRE ตาม phase | `gen_mitre_kb.py`, `playbooks/mitre/*.md` 7 ไฟล์ | `PHASE_MAP` วาง mitigation แต่ละตัว ≤ 2 phase (เช่น M1017 → preparation, M1043 → eradication, M1047 → detection+recovery) · ตัวที่ไม่อยู่ใน map ลงครบ 5 phase + เตือน · โหมด `--relayout` จัดไฟล์เดิมใหม่โดยไม่ต้องมี STIX (ตรวจแล้วข้อความ mitigation เหมือนเดิมทุกตัว) · import `mitreattack` ย้ายไปในฟังก์ชัน |
+| query เชิงรุก | `n8n-workflow-proactive.json` node `Split by Technique` + `Retrieve Chunks` | `Split by Technique` สร้าง `intel.query_name` = ชื่อ ATT&CK จาก MISP tag ของ technique ตระกูลเดียวกัน (event 1683 → "OS Credential Dumping: DCSync") · `Retrieve Chunks` ใช้ `query_name ?? threat_name` |
+| **embedding model** (§4.1) | `embedding.py` (ใหม่), `01_ingest.py`, `api.py`, `requirements.txt` | **intfloat/multilingual-e5-small** แทน all-MiniLM-L6-v2 · prefix `passage:` ตอน ingest / `query:` ตอนค้น · 512 token |
+| ไม่เอารายงานขึ้น git | `.gitignore` | เพิ่ม `reports/` |
+
+**KB ตอนนี้: 183 chunks จาก 17 ไฟล์** (เดิม 315 — ลดจาก MITRE 190 → 58) · stance: both 72 · proactive 58 · reactive 53
+
+### (ง) ผลหลังแก้ (T1003, MISP 1683, Gemini จริง)
+
+| ตัวชี้วัด (เชิงรุก) | baseline | หลังแก้ทั้งหมด (e5) |
+|---|---|---|
+| แถวตอบสนองเหตุใน playbook เชิงรุก | 3 | **0** |
+| Part ที่พูดถึง Credential Guard | 4 | 2 (Part 1, 4) |
+| chunk ต่อ Part (1–5) | 5, 5, 5, 5, 5 | 5, 4, **1**, 5, **2** |
+
+- Part 5 เป็น detection rules จริง ใช้ IoC จาก MISP (IP 198.51.100.23, kdc-relay.example.local) · Part 4 ครอบคลุมทั้ง LSASS และ DCSync (มีแถว Credential Guard ซ้ำกันเองในบางรอบ)
+- **e5 เทียบ MiniLM** (ค้นหา chunk ที่รู้คำตอบ, defense 98 chunk): query คำไทย hit@1 **88%** vs 13% · query ชื่อ Sub ภาษาอังกฤษ hit@5 64% vs **78%** — e5 อ่านไทยได้จริง แต่กับ query อังกฤษล้วนไม่ได้ดีกว่า ผลต่อ playbook ปลายทาง: ดีขึ้นพอเห็นผลฝั่งเชิงรุก (ให้น้ำหนักคำว่า DCSync จริง) เชิงรับพอ ๆ กัน · e5-base ไม่ดีกว่า e5-small
+- ทุกผลเทียบ generate ครั้งเดียวต่อแบบ — ความต่างเล็ก ๆ (จำนวนแถว) อาจเป็นความสุ่มของ LLM
+
+### (จ) ผลข้างเคียงที่ต้องรู้ ⚠️
+
+- **ความครอบคลุมเชิงรุกลดลง:** คู่ technique × phase ที่เชิงรุกไม่มี chunk เลย 2 → **27** (เชิงรับ 2 → 4) ส่วนใหญ่คือ **Part 3 ของ T1003.002–.006, T1556, T1558, T1606, T1649** เพราะ containment ของไฟล์ defense เป็นการตอบสนองเหตุทั้งหมด → playbook จะขึ้นธง ⚠️ (ถูกต้องตาม §4.3 แต่ Part 3 ใช้งานไม่ได้) — **ต้องเติมเนื้อหาแนว immediate hardening ใน KB** (§6 ข้อ 8a)
+- Sub ที่ผสมทั้งตอบสนองและป้องกันถูกติด `{reactive}` ทั้งก้อน (เกณฑ์: bullet แรกต้องมีเหตุเกิดก่อน) เช่น `saml_cert_reissue`, `service_account_hardening`, `dc_integrity_hardening` → Part 4 เชิงรุกของ T1558.001/.002, T1606 ว่าง — ควรแยก Sub
+- T1078, T1550.002 ไม่มี chunk phase detection ทั้งสองฝั่ง — เดิมมีแค่ข้อความ MITRE ที่คัดลอกมา (ไม่ใช่ detection จริงอยู่แล้ว) ต้องเพิ่มไฟล์ defense
+- query_name ทำให้ใบ T1003 โฟกัส credential dumping ทั่วไป เนื้อหา DCSync ไปอยู่ใบ T1003.006 ที่แยกมาจาก event เดียวกัน (ตรวจแล้วได้ chunk DCSync ครบ)
+- ยังมี 39 chunk (ส่วนใหญ่ MITRE) ยาวเกิน 512 token ของ e5
+
+### (ฉ) ต้องทำหลัง pull
+
+```bash
+pip install -r requirements.txt          # sentence-transformers (+ PyTorch) — มี GPU ให้ติดตั้ง torch แบบ CUDA เองก่อน
+cd Project && PYTHONIOENCODING=utf-8 python 01_ingest.py   # ครั้งแรกดาวน์โหลดโมเดล ~470MB จาก Hugging Face
+```
+
+แล้ว **restart uvicorn** (ingest ลบ collection แล้วสร้างใหม่ — process เดิมถือ handle เก่า) และ **import `n8n-workflow-proactive.json` เข้า n8n ใหม่** (stance filter + query_name อยู่ใน node) — ถ้าไม่ import ใหม่ IR จะหลุดเข้าเชิงรุกเหมือนเดิม
+
+> ℹ️ ระหว่างทดลองใช้ MISP local (Docker, `https://localhost`) — Docker Desktop ต้องเปิดอยู่ · key ที่ใช้ทดลองถูกส่งในแชทแล้ว revoke ไปแล้ว
+
 ---
 
 ## 1. อ่านอะไรก่อน
@@ -241,7 +315,8 @@ technique เข้า LLM (และ KB ไม่มี T1078.002 เลย LLM
 | 3 | `USAGE.md` | วิธีติดตั้งและรัน |
 | 4 | `Project/central_schema.py` | Central Schema — normalize/dedup/extract observables (ใหม่ §0.1) |
 | 5 | `Project/api.py` | logic หลักทั้งหมดอยู่ที่นี่ |
-| 6 | `Project/01_ingest.py` | วิธี chunk เอกสารเข้า ChromaDB (รองรับ `doc_type` + subfolder แล้ว) |
+| 6 | `Project/01_ingest.py` | วิธี chunk เอกสารเข้า ChromaDB (รองรับ `doc_type` + subfolder + ป้าย `stance` แล้ว) |
+| 6a | `Project/embedding.py` | โมเดล embedding ตัวเดียวที่ ingest และ api ใช้ร่วมกัน (multilingual-e5-small, §4.1) |
 | 7 | `Project/gen_mitre_kb.py` | ดึง MITRE Mitigations ทางการเข้า KB |
 | 8 | `n8n-workflow.json` | orchestration เต็มเส้น 15 nodes (mock trigger → ingest → CTI → NCSC → RAG playbook) |
 | 9 | `n8n-workflow-reactive-ingest.json` | webhook จริงสำหรับ Pipeline 1 ขั้น 1-3 เท่านั้น (ใหม่ §0.1) |
@@ -267,8 +342,8 @@ technique เข้า LLM (และ KB ไม่มี T1078.002 เลย LLM
 
 ## 3. Knowledge Base ที่มีอยู่
 
-**17 ไฟล์ · 5 phase** — ไฟล์ `defense/` + `mitre/` (14 ไฟล์) มีครบ 5 phase (`preparation` · `detection_analysis` · `containment` · `eradication` · `recovery`) แต่ **playbook เชิงรับ 3 ไฟล์ที่ root (`01`–`03`) ยังมีแค่ 3 phase** (containment/eradication/recovery) — ถ้า retrieve phase `preparation`/`detection_analysis` จะได้ chunk จาก defense/mitre เท่านั้น
-(ตัวเลข 201 chunks ที่บันทึกไว้ใน §0.5(ค) นับตอนยังเป็น 3 phase — หลังเพิ่ม 2 phase ต้องรัน `01_ingest.py` ใหม่แล้วนับใหม่)
+**17 ไฟล์ · 183 chunks · 5 phase** (นับหลัง §0.7) — ไฟล์ `defense/` + `mitre/` (14 ไฟล์) มีครบ 5 phase (`preparation` · `detection_analysis` · `containment` · `eradication` · `recovery`) แต่ **playbook เชิงรับ 3 ไฟล์ที่ root (`01`–`03`) ยังมีแค่ 3 phase** (containment/eradication/recovery) — ถ้า retrieve phase `preparation`/`detection_analysis` จะได้ chunk จาก defense/mitre เท่านั้น
+(ตัวเลข 201 chunks ใน §0.5(ค) นับตอนยังเป็น 3 phase, 315 chunks ตอน MITRE ยังซ้ำทุก phase — ปัจจุบัน 183 ตาม §0.7)
 
 | doc_type | ไฟล์ | threat_name / technique | ที่มา |
 |---|---|---|---|
@@ -288,7 +363,9 @@ technique เข้า LLM (และ KB ไม่มี T1078.002 เลย LLM
 
 **ยังครอบคลุม AD attack surface แค่ ~40-45%** (วิเคราะห์ไว้ครบใน `D:\senior project\AD-Attack-Coverage-Expansion\ATTACK-DETAILS.md` นอก repo — มีไฟล์ตัวอย่างพร้อมเอาเข้า KB จริง 11 ไฟล์ รอตัดสินใจลำดับความสำคัญ)
 
-**หมายเหตุ mitre docs:** เนื้อหาเดียวกันถูก duplicate ลงทุก phase โดยตั้งใจ (MITRE Mitigations ไม่ได้ผูก phase ใด phase หนึ่งโดยธรรมชาติ ต่าง จาก threat playbook) เหตุผลเต็มอยู่ในคอมเมนต์ท้าย `gen_mitre_kb.py` — ควรทบทวนอีกทีตอนทำ tiering เต็มรูปแบบ (§6 ข้อ 3)
+**หมายเหตุ mitre docs:** ~~เนื้อหาเดียวกันถูก duplicate ลงทุก phase~~ — ตั้งแต่ §0.7 แต่ละ mitigation อยู่เฉพาะ phase ตาม `PHASE_MAP` ใน `gen_mitre_kb.py` (≤ 2 phase) mitigation ตัวใหม่ที่ไม่อยู่ใน map จะลงครบ 5 phase พร้อมคำเตือน — **เพิ่ม technique ใหม่แล้วเจอคำเตือนให้เพิ่มเข้า map** · ไม่มี STIX ก็จัดไฟล์เดิมใหม่ได้ด้วย `python gen_mitre_kb.py --relayout`
+
+**stance:** chunk ทุกชิ้นมี metadata `stance` (§4.8) — Sub ใน `defense/` ที่ต้องมีเหตุเกิดก่อนถึงทำได้ติดป้าย `{reactive}` ท้ายหัวข้อ (26 จาก 98 Sub)
 
 **ต้องดาวน์โหลด STIX data เองก่อนรัน `gen_mitre_kb.py`** (ไม่ commit ไฟล์ ~50MB เข้า git):
 ```bash
@@ -305,9 +382,12 @@ curl -L -o Project/mitre_data/enterprise-attack.json \
 
 ### 4.1 embedding model ต้องเป็นตัวเดียวกันทั้ง ingest และ query
 
-`01_ingest.py` และ `api.py` ใช้ `embedding_functions.DefaultEmbeddingFunction()` (= `all-MiniLM-L6-v2`) เหมือนกัน
+ทั้ง `01_ingest.py` และ `api.py` ใช้โมเดลจาก **`embedding.py` ที่เดียว** = `intfloat/multilingual-e5-small` (ตั้งแต่ §0.7 — เดิม `all-MiniLM-L6-v2` ที่อ่านภาษาไทยไม่ได้)
 ถ้าเปลี่ยนที่ใดที่หนึ่ง vector space จะคนละชุด → retrieval คืน chunk ที่ไม่เกี่ยวเลยโดยไม่มี error
 **เปลี่ยนแล้วต้องรัน `01_ingest.py` ใหม่ทุกครั้ง**
+
+e5 ต้องใช้ prefix ต่างกัน: เอกสาร `passage: ` (`embed_passages()` แล้วส่ง `embeddings=` เข้า `collection.add` เอง) / คำค้น `query: ` (`QueryEmbeddingFunction` ที่ผูกกับ collection)
+**ห้าม `collection.add(documents=...)` โดยไม่ส่ง `embeddings=`** — Chroma จะ embed เอกสารด้วย prefix `query: ` ให้เงียบ ๆ
 
 ### 4.2 ชื่อ phase ต้องตรง 5 ค่านี้เป๊ะ — **ขยายจาก 3 เป็น 5 phase ตาม NIST SP 800-61 แล้ว**
 
@@ -338,9 +418,9 @@ curl -L -o Project/mitre_data/enterprise-attack.json \
 `api.py`'s `/retrieve` เขียนไว้ชัด: ถ้าไม่ match technique เลย ให้คืน `chunks: []` แล้วปล่อยให้ธง ⚠️ ขึ้น
 **ห้ามเติม fallback ที่คืน chunk ใกล้เคียงมาแทน** — เหตุผลคือ playbook ที่ดูสมบูรณ์แต่ไม่มีข้อมูลจริงรองรับ อันตรายกว่า playbook ที่บอกตรง ๆ ว่าไม่รู้
 
-### 4.4 retrieval เป็น 2 ชั้นเสมอ (+ filter `doc_type` เสริมได้)
+### 4.4 retrieval เป็น 2 ชั้นเสมอ (+ filter `doc_type` / `stance` เสริมได้)
 
-ชั้น 1 กรอง `phase` (+ `doc_type` ถ้าระบุ) ที่ ChromaDB → ชั้น 2 กรอง `technique_ids` ที่ Python (เพราะ ChromaDB ใช้ `$contains` กับ array ไม่ได้ จึงเก็บ technique เป็น comma-string แล้วกรองเอง)
+ชั้น 1 กรอง `phase` (+ `doc_type`, `stance` ถ้าระบุ) ที่ ChromaDB → ชั้น 2 กรอง `technique_ids` ที่ Python (เพราะ ChromaDB ใช้ `$contains` กับ array ไม่ได้ จึงเก็บ technique เป็น comma-string แล้วกรองเอง)
 ดึงมา 30 แล้วค่อยตัดเหลือ `top_k` เพราะกรองซ้ำรอบสองจะเหลือน้อยกว่าที่ขอ
 
 ### 4.5 No Auto-Remediation
@@ -374,6 +454,16 @@ curl -L -o Project/mitre_data/enterprise-attack.json \
 
 > ✅ **อัปเดต (§0.2): ทดสอบผ่าน n8n จริง (Docker) จบเส้นสำเร็จแล้ว** — ทุก node เขียว ได้ playbook สมบูรณ์ครบทุกส่วน wiring ยืนยันแล้ว 100% (รวมเคส CTI clean และ malicious)
 
+### 4.8 ป้าย `stance` ของ chunk — ⭐ ใหม่ (§0.7)
+
+ค่า `stance` มี 3 ค่าเป๊ะ: `reactive` · `proactive` · `both` — ผูกกัน 3 ที่: ป้าย `{...}` ท้าย `### Sub:` ในไฟล์ KB →
+`SUB_STANCE_RE`/`DEFAULT_STANCE` ใน `01_ingest.py` → `stances: ["proactive", "both"]` ใน node `Retrieve Chunks` ของ `n8n-workflow-proactive.json`
+
+**เขียนไฟล์ defense ใหม่หรือแก้ Sub เดิม ต้องตัดสินทุก Sub:** ถ้าการกระทำหลักต้องมีเหตุเกิดก่อน (isolate, ตัดสินขอบเขตการโจมตี, reset krbtgt
+หลังรั่ว, ล้างบัญชีที่ถูกยึด, revoke cert ที่ออกโดยมิชอบ, คืนค่า threshold หลังการโจมตีหยุด) ให้ติด `{reactive}`
+ลืมติด = Sub นั้นเป็น `both` → **ขั้นตอนตอบสนองเหตุหลุดเข้า playbook เชิงรุกเงียบ ๆ** (ปัญหา §0.6(ข) ข้อ 1 กลับมา) — ไม่มี error เตือน
+Sub ที่มีทั้งสองแบบ ให้แยกเป็น 2 Sub แทนการติดป้ายทั้งก้อน · ป้ายต้องอยู่หลังแท็กเทคนิค: `### Sub: domain_db_containment [T1003.003, T1003.006] {reactive}`
+
 ---
 
 ## 5. จุดที่ยังเปราะ / รู้ตัวแล้วแต่ยังไม่แก้
@@ -386,7 +476,10 @@ curl -L -o Project/mitre_data/enterprise-attack.json \
 | Coverage tier (full/partial/none) ตาม ARCHITECTURE §4 ยังไม่มี | มี `doc_type` filter แล้วแต่ยังไม่ได้ใช้ตัดสิน tier, ไม่มี similarity threshold | ตอนนี้มีแค่ `missing_techniques` แบบ binary |
 | `t0`/`t1` + dedup มีแล้วสำหรับ **alert ingestion** (`/alerts/ingest`, §0.1) แต่ `t2`–`t6` ยังว่างเสมอ และยังไม่เชื่อมกับ dedup ของ **playbook generation** (`/playbooks/lookup`, คนละ store กัน) | ยังวัด TTR เต็มเส้นไม่ได้ (แค่ t0-t1), race condition ตอนสอง request ยิง `/alerts/ingest` พร้อมกันยังเกิดได้ (`_CASES` เป็น dict เฉย ๆ ไม่มี unique index/lock) | ต้องรวม 2 schema เป็นอันเดียว + เพิ่ม lock ก่อนขึ้นระบบจริง |
 | API key เป็น plaintext ใน `n8n-workflow.json` | ค่าปัจจุบันเป็น placeholder | **ห้าม commit key จริงลงไฟล์นี้เด็ดขาด** |
-| MITRE mitigation chunk ซ้ำทุก phase | ดู §3 หมายเหตุ | เก็บพื้นที่มากกว่าที่จำเป็น 5 เท่า (ตามจำนวน phase) — ยอมรับได้ตอนนี้ |
+| ~~MITRE mitigation chunk ซ้ำทุก phase~~ | ✅ แก้แล้ว (§0.7) — `PHASE_MAP` | — |
+| ตัดที่ `n_results=30` ก่อนกรอง technique (§0.7(ข) ข้อ 6) | technique ที่มีเนื้อหาน้อยใน pool ใหญ่ chunk ที่ตรงอยู่อันดับ 31+ จะหลุด | ได้ chunk ไม่ครบ `top_k` ทั้งที่ KB มี — แก้: เก็บ technique เป็น boolean metadata แล้วกรองที่ Chroma หรือเพิ่ม `n_results` เท่าขนาด pool |
+| Part 3 เชิงรุกไม่มี chunk ในหลาย technique (§0.7(จ)) | containment ของไฟล์ defense เป็นการตอบสนองเหตุทั้งหมด ถูกกรองออกด้วย stance | 27 คู่ technique × phase ขึ้นธง ⚠️ — ต้องเติมเนื้อหา KB |
+| Gemini พิมพ์อักษรต่างภาษาปน | เจอแทบทุกรอบ (อาหรับ/เกาหลี/ญี่ปุ่น/ฮินดี) | ยังไม่มีตัวตรวจ — §0.6(ข) ข้อ 3 |
 | CTI enrichment เรียก API ภายนอกแบบ sync | `/cti/enrich` ยิง VirusTotal + AbuseIPDB ตรง ๆ (timeout 10s/ตัว) — ถ้า API ล่ม/ช้า จะหน่วงทั้ง workflow, free tier มี rate limit (VT: 4 req/นาที) | demo ถี่ ๆ อาจโดน 429 — node ตั้ง retry 3 ครั้งไว้แล้วแต่ควรรู้ไว้ |
 | `account_privilege` มาจาก hardcode lookup table | ยังไม่ถาม AD จริง (`ACCOUNT_PRIVILEGE_LOOKUP` ใน `central_schema.py`) | ใช้ได้แค่กับ mock/demo ไม่ใช่ของจริง |
 | `chroma_db/` เคยเสีย 1 ครั้งแล้ว (`NotFoundError`, §0.5(ค)) | orphan collection UUID ใน catalog สะสมจากการรัน `01_ingest.py` ซ้ำ | ถ้าเจอ error นี้อีก: หยุด uvicorn → ลบ `chroma_db/` ทั้งโฟลเดอร์ → `PYTHONIOENCODING=utf-8 python 01_ingest.py` |
@@ -403,6 +496,7 @@ curl -L -o Project/mitre_data/enterprise-attack.json \
 5. **ทดสอบ MISP integration จริง** ⭐ **เร่งด่วนสุดตอนนี้** — ต้อง (ก) เพื่อน revoke key เก่าที่หลุดในแชท + สร้างใหม่ (ข) หา MISP base URL จริง (ค) ใส่ทั้งคู่ตรงใน n8n UI (ง) รัน Execute step ทีละ node ก่อนรันเต็มเส้น (ดู §0.5(ข))
 6. **Human Review Gate** — กลไก Draft → Approved จริง ยังไม่ได้แตะเลย (ตามข้อ 7 ของวิธีดำเนินงาน proposal)
 7. **เริ่มวัดผลตามตัวชี้วัด proposal** — TTR (t5-t0/t6-t0), ความแม่นยำ NCSC, IoC precision/recall, Coverage Warning test — proposal ต้องการตัวเลขจริงตอนสอบ (สัปดาห์ 21-23 ตามแผน) ยังไม่เริ่มอย่างเป็นทางการเลย
+8a. **เติมเนื้อหาเชิงป้องกันใน KB ที่ stance ทำให้ว่าง (§0.7(จ))** ⭐ — Sub แนว immediate hardening ใน phase containment ของ T1003/T1556/T1558/T1606/T1649, แยก Sub ที่ผสม (`saml_cert_reissue`, `secret_and_key_rotation`, `service_account_hardening`, `dc_integrity_hardening`, `baseline_restoration`, `monitoring_handoff`), ไฟล์ defense ของ T1078 / T1550.002 — ติดป้าย stance ตาม §4.8 แล้ว ingest ใหม่ · เนื้อหาความปลอดภัยใหม่ต้องให้ทีมรีวิวก่อนเข้า KB
 8. **ขยาย KB ตามลำดับที่วิเคราะห์ไว้แล้ว** — Kerberos Delegation Abuse, AD Discovery/BloodHound ก่อน (ไฟล์ตัวอย่างพร้อมแล้วใน `AD-Attack-Coverage-Expansion/sample-playbooks/` นอก repo)
 9. **Pipeline 2 ให้เป็นของจริงครบ** — ขั้น 4 (LLM map พฤติกรรม→technique สำหรับข่าวที่ไม่เขียน T-code ตรง ๆ), ขั้น 5 (coverage tier full/partial/none)
 10. **Notification channel จริง** — ต่อ `/notify/messages` เข้า Teams/LINE จริง (⚠️ LINE Notify ปิดบริการแล้ว มี.ค. 2025 — ใช้ Messaging API หรือ Teams แทน)
@@ -417,7 +511,8 @@ curl -L -o Project/mitre_data/enterprise-attack.json \
 - ~~จะรวม `CaseRecord` กับ job payload เดิมของ `Normalize Alert` ยังไง~~ ✅ **ตัดสินใจแล้ว (§0.2 ก): ยึด `CaseRecord` เป็น schema หลักตัวเดียว, `Normalize Alert` ถูกถอดออก**
 - **rubric NCSC ไม่ใช่มาตรฐานทางการ (§4.6)** — ยืมแค่ชื่อระดับ C1-C6 มา ตรรกะตัดสินทีมออกแบบเอง ต้องตกลงกันว่าจะเขียนเล่ม/นำเสนอเรื่องนี้ยังไง + เคสตัวอย่างที่ยังไม่ได้ตัดสิน: alert ใส่ Domain Admin แต่ CTI clean + ยังไม่สำเร็จ → ตอนนี้ได้ **C6 (ต่ำสุด)** เพราะ rubric ต้องมีหลักฐานสนับสนุนอย่างน้อย 1 อย่างถึงเลื่อนระดับ — ถ้าทีมเห็นว่า "เป็น Domain Admin ก็ควรได้สูงกว่า C6" ต้องแก้ if/elif ใน `assess_severity()`
 - **ARCHITECTURE.md §2 ขั้นที่ 5 เขียนว่า NCSC เป็น "LLM node" แต่ implementation จริงเป็น deterministic Python (§4.6)** — ยอมรับการเบี่ยงนี้ไหม หรือปรับถ้อยคำ ARCHITECTURE.md ให้ตรงกับของจริง
-- **MITRE mitigation chunk ที่ duplicate ลงทุก phase (§3)** — ทางออกชั่วคราว ควรทำ retrieval แบบ phase-agnostic สำหรับ `doc_type=mitre` จริงจังกว่านี้ไหม
+- ~~**MITRE mitigation chunk ที่ duplicate ลงทุก phase (§3)**~~ ✅ **ตัดสินแล้ว (§0.7): map mitigation เข้า phase ที่เหมาะด้วย `PHASE_MAP`** — mapping เป็นค่าที่ทีมเลือกเอง ควรให้ทีมรีวิวว่าเห็นด้วยไหม
+- **query เชิงรุกใช้ชื่อ technique (§0.7)** ทำให้ใบ parent technique ไม่พูดเรื่อง sub-technique ที่มีใบของตัวเองแล้ว (เช่น T1003 ไม่พูด DCSync เพราะมีใบ T1003.006) — ต้องการแบบนี้ หรืออยากให้ใบ parent ครอบคลุมด้วย
 - **จะย้ายไป `google-genai` SDK ไหม** — `requirements.txt` ยังใช้ `google-generativeai` ซึ่ง Google deprecate แล้ว ตอนนี้ n8n เรียก REST ตรงจึงยังไม่กระทบ แต่ถ้าจะเขียน LLM logic ฝั่ง Python ต้องเลือก
 - ~~logic จะอยู่ที่ n8n หรือ FastAPI ทั้งหมดไหม~~ ✅ **แก้แล้ว (§0.2 ก): logic ทั้งหมดอยู่ FastAPI/`central_schema.py` แล้ว — n8n เหลือแค่ orchestrate + Code node เล็ก ๆ (Build Prompt/Extract/Aggregate) ที่เป็นการจัดรูป payload ไม่ใช่ business logic**
 - **จะรองรับ MITRE technique ระดับ parent หรือ sub เท่านั้น** — เกี่ยวกับ §5 เรื่อง substring match
@@ -452,6 +547,9 @@ curl -L -o Project/mitre_data/enterprise-attack.json \
 | Rate Guard | หน่วง `2` วินาที | กัน Gemini 429 |
 | chunk strategy | 1 `### Sub:` = 1 chunk | ไม่ได้ตัดตามจำนวน token |
 | distance metric | `cosine` (`hnsw:space`) | |
+| embedding model | `intfloat/multilingual-e5-small` (512 token, prefix `query:`/`passage:`) | `Project/embedding.py` — เปลี่ยนจาก all-MiniLM-L6-v2 ใน §0.7 |
+| query ของ `/retrieve` | เชิงรับ: `{threat_name} {phase} incident response procedure {T-code}` · เชิงรุก: `{query_name ?? threat_name} {phase} defense hardening detection {T-code}` | node `Retrieve Chunks` ของแต่ละ workflow |
+| stance filter | เชิงรุก `["proactive","both"]` · เชิงรับไม่กรอง | §4.8 |
 | Escalation SLA (C2–C6) | 15 / 30 / 60 / 240 / 1440 นาที | ค่าตั้งต้นจาก `study/04` — ยังไม่ยืนยันกับอาจารย์ |
 
 ---

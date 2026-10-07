@@ -46,21 +46,21 @@ doc_type: defense
 - เฝ้า **registry write ที่ `...\Lsa\Notification Packages`** และการที่ `lsass` โหลด DLL ใหม่ที่ไม่อยู่ใน baseline
 
 ## Phase: containment
-### Sub: scope_and_isolate [T1556]
+### Sub: scope_and_isolate [T1556] {reactive}
 - **ถือเป็น DC compromise**: ทั้งสอง variant ต้องมีสิทธิ์สูงบน DC อยู่ก่อน — ถ้าพบ ให้สันนิษฐานว่าผู้โจมตีมี domain admin แล้ว isolate DC ที่กระทบและเริ่ม scope ว่าถูกยึดตั้งแต่เมื่อไหร่
 - **ตัด follow-on**: การแก้ auth เปิดทางให้ล็อกอินเป็นใครก็ได้ (Skeleton Key) หรือได้รหัส plaintext (Password Filter) → เร่ง reset credential ที่กระทบและ revoke session privileged
 - เก็บหลักฐาน **memory ของ DC (lsass), registry LSA (Notification/Authentication Packages), Event การล็อกอินที่ผิดปกติ** ก่อน remediate
 
-### Sub: skeleton_key_containment [T1556.001]
+### Sub: skeleton_key_containment [T1556.001] {reactive}
 - **Reboot DC ที่ติด Skeleton Key**: มันเป็น in-memory patch ของ LSASS ไม่ persistent ข้าม reboot — reboot ล้างตัว key ออกได้ทันที แต่ต้องตัดทางที่ผู้โจมตี re-inject ควบคู่ (ไม่งั้นกลับมาใหม่)
 - บังคับ **reset บัญชี privileged** เพราะช่วงที่ Skeleton Key ทำงาน ผู้โจมตีล็อกอินเป็น domain admin ด้วย master password ได้โดยไม่ต้องรู้รหัสจริง
 
-### Sub: password_filter_containment [T1556.002]
+### Sub: password_filter_containment [T1556.002] {reactive}
 - **ถอดทะเบียน Password Filter DLL ที่ไม่ได้รับอนุญาต** ออกจาก registry (`HKLM\SYSTEM\CurrentControlSet\Control\Lsa` → `Notification Packages`) และลบไฟล์ DLL — แล้ว restart ตามที่จำเป็น
 - **สันนิษฐานว่ารหัสผ่านที่ถูกเปลี่ยนช่วง DLL ทำงานถูกดักเป็น plaintext ทั้งหมด** → บังคับ reset รอบใหม่ให้บัญชีเหล่านั้น (การ reset ครั้งแรกที่ผ่าน filter ก็ถูกดักไปแล้ว)
 
 ## Phase: eradication
-### Sub: dc_integrity_hardening [T1556]
+### Sub: dc_integrity_hardening [T1556] {reactive}
 - **ปิดต้นตอสิทธิ์ที่ DC**: หาช่องที่ผู้โจมตีได้ admin/SYSTEM บน DC (credential dumping, delegation, ACL) แล้วปิด — ถ้าไม่ปิด จะกลับมาแก้ auth ซ้ำได้เสมอ
 - ทำ **tiered admin + Protected Users** และจำกัดผู้ที่ล็อกอิน/รัน code บน DC ให้เหลือเท่าที่จำเป็น (M1026) — ลดโอกาสเข้าถึง LSA ตั้งแต่ต้น
 

@@ -40,7 +40,7 @@ doc_type: defense
 - ตรวจ **จำนวนบัญชี distinct ที่ถูกลองจาก IP เดียวสูงผิดปกติ** แม้ความถี่ต่อบัญชีจะต่ำ (หลบ per-account lockout ได้ แต่หลบ per-IP ไม่ได้) — ตั้ง threshold ที่ distinct-account-per-IP-per-hour
 
 ## Phase: containment
-### Sub: scope_and_lockout [T1110]
+### Sub: scope_and_lockout [T1110] {reactive}
 - ช่วงแรกให้ดู **ทั้งสองมิติพร้อมกัน** — depth (เดารหัสบัญชีเดียวรัวๆ, .001) และ breadth (รหัสเดียวหลายบัญชี, .003) — โดยเทียบ per-account attempt rate กับ distinct-account-per-IP ก่อนเลือกมาตรการเจาะจง เพราะ contain ผิดมิติจะพลาด (เช่นตั้ง per-account lockout อย่างเดียว หลบ spraying ได้)
 - ใช้ **account lockout / temporary disable อย่างระวัง** (M1036): ปกป้องบัญชีเป้าหมายได้ แต่ lockout เหวี่ยงกว้างตอนโดนสเปรย์จะกลายเป็น self-DoS (ผู้โจมตี lock ผู้ใช้จริงยกแผง) — ควรตัดที่ IP/behavior ก่อนตัดที่บัญชี
 - **ปกป้อง/ระงับบัญชี high-value ที่เป็นเป้าโดยตรงชั่วคราว** (admin, service account, ผู้บริหาร) และบังคับ reset ถ้าสงสัยว่าใกล้หลุด — จำกัด impact ระหว่างรอ scope ครบ
@@ -55,7 +55,7 @@ doc_type: defense
 - ตั้ง threshold แยกสำหรับ **จำนวนบัญชี distinct ต่อ IP ต่อชั่วโมง** ไม่ใช่แค่จำนวนครั้งต่อบัญชี
 
 ## Phase: eradication
-### Sub: account_cleanup [T1110]
+### Sub: account_cleanup [T1110] {reactive}
 - ล้าง **บัญชีที่ถูก compromise สำเร็จ** ไม่ว่าจะมาจากการเดาหรือสเปรย์: reset credential, เพิกถอน session/token ที่ออกหลัง login สำเร็จ, ตรวจ persistence ที่ผู้โจมตีอาจฝังหลังเข้าได้ — ปลายทางที่ต้องล้างคือ "บัญชีที่หลุด" เหมือนกันทั้งสอง variant
 - บังคับ **password policy ที่แข็งแรงทั้งองค์กร** (M1027): min length/complexity + แบน common & breached password list — ปิดเงื่อนไขที่ทำให้ทั้งการเดาและสเปรย์สำเร็จตั้งแต่ต้นทาง
 
@@ -72,10 +72,10 @@ doc_type: defense
 - ตั้ง **account use & lockout policy เป็น baseline** (M1036) ที่กัน brute force ทั่วไปได้ทั้ง depth และ breadth — คืน threshold ที่ตั้งเข้มชั่วคราวกลับสู่ระดับใช้งานจริง แต่ไม่ถอย policy จนเปิดช่องเดิม
 - ทำ **user account management / cleanup** (M1018): ปิดบัญชีที่ไม่ใช้, ทบทวนบัญชี privileged และบัญชี default/test ที่เป็นเป้าง่าย — ลด attack surface สำหรับ brute force รอบหน้าไม่ว่ารูปแบบใด
 
-### Sub: baseline_restoration [T1110.001]
+### Sub: baseline_restoration [T1110.001] {reactive}
 - คืนค่า **rate limit/CAPTCHA settings** กลับสู่ระดับปกติหลังยืนยันว่าการโจมตีหยุดแล้ว ไม่ปล่อยให้ threshold เข้มเกินไปถาวรจนกระทบผู้ใช้จริง
 - ปรับ **baseline การตรวจจับ** (เช่น threshold ของ SIEM rule) ให้สะท้อนรูปแบบการโจมตีที่เพิ่งเจอ สำหรับตรวจจับเร็วขึ้นในครั้งถัดไป
 
-### Sub: monitoring_handoff [T1110.003]
+### Sub: monitoring_handoff [T1110.003] {reactive}
 - ส่งต่อ **IP/pattern ที่เพิ่งเจอ** เข้าสู่ threat intelligence feed ภายในองค์กร (allowlist/blocklist) เพื่อประโยชน์ข้าม incident
 - ยืนยันว่า **dashboard เฝ้าระวัง** แสดงอัตราการ login ล้มเหลวแบบ real-time ต่อเนื่อง ไม่ใช่แค่ตอนมี incident

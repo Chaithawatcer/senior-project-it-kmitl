@@ -39,12 +39,12 @@ doc_type: defense
 - เฝ้า **การเข้าถึง CA private key**, การเปลี่ยน template ACL/setting, และ enrollment ที่ผิด baseline (ปริมาณ/ประเภท/เวลา)
 
 ## Phase: containment
-### Sub: scope_and_isolate [T1649]
+### Sub: scope_and_isolate [T1649] {reactive}
 - **แยกให้ออกว่าเป็น key theft หรือ template abuse**: ถ้าสงสัย **CA private key ถูกขโมย** (Golden Certificate) ให้ถือว่าผู้โจมตี forge cert เป็นใครก็ได้ = domain-wide เทียบเท่า Golden Ticket; ถ้าเป็นการ **abuse template** (ESC1–8) blast radius จำกัดที่ template/สิทธิ์นั้น — contain ตามระดับ
 - **ตัด follow-on**: cert ที่ได้จะถูกใช้ auth ต่อ (PKINIT ขอ TGT, Schannel) → เพิกถอน session/ticket ที่ออกให้ identity ที่ถูกสวม และระงับบัญชีเป้าหมายที่ถูกปลอม
 - เก็บหลักฐาน **CA issuance log (Event 4886/4887), ใบ cert ที่ออกผิดปกติ, template ACL** ก่อนแก้ค่า
 
-### Sub: revoke_and_deny_enrollment [T1649]
+### Sub: revoke_and_deny_enrollment [T1649] {reactive}
 - **เพิกถอน (revoke) certificate ที่ถูกออกโดยมิชอบ** และปิด/จำกัด template ที่ถูก abuse ชั่วคราว — ระวังว่า **revocation อาจไม่หยุด PKINIT ทันที** ถ้า DC ไม่เช็ค CRL เข้ม จึงควรตัดที่ template/enrollment ควบคู่
 - ถ้าสงสัย CA key รั่ว ให้ **ระงับการออก cert จาก CA ที่กระทบ** ชั่วคราวจนกว่าจะประเมินเสร็จ
 

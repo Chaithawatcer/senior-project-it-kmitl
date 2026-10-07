@@ -40,7 +40,7 @@ doc_type: defense
 - เฝ้า **NTLM authentication ที่ relay ข้าม host** (source/destination ผิดปกติ) และ inbound SMB signing failure ที่เพิ่มขึ้นผิดปกติ
 
 ## Phase: containment
-### Sub: isolate_and_scope [T1557]
+### Sub: isolate_and_scope [T1557] {reactive}
 - ระบุ **ขอบเขต L2/segment ที่ถูกยึด position**: AiTM ส่วนใหญ่จำกัดอยู่ใน broadcast domain/VLAN เดียว — isolate host/switch port ที่ทำตัวเป็น rogue (ตอบ ARP/DHCP/name query แทนเครื่องจริง) ออกจาก segment ก่อน แล้วค่อยไล่ว่าเป็น variant ไหน
 - **ตัด follow-on ที่เป็นเป้าหมายจริง**: position เป็นแค่จุดตั้งต้น สิ่งที่ต้องกันคือ Network Sniffing / relay / data manipulation ที่ตามมา — บังคับ encrypted protocol บนเส้นทางสำคัญ และ revoke credential/session ที่อาจถูกดักไประหว่างนั้น
 - เก็บ **หลักฐานระดับ network ทันที** (ARP table, switch MAC/CAM table, DHCP lease, packet capture) ก่อน remediate — state ของ AiTM อยู่ชั่วคราวในอุปกรณ์เครือข่าย หายง่ายหลัง reboot/clear

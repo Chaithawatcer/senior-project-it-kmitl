@@ -38,23 +38,23 @@ doc_type: defense
 - เฝ้า **การเข้าถึง/export token-signing certificate บน ADFS** และ event ที่บ่งชี้การอ่าน private key, รวมถึง SAML token ที่ระบบไม่ได้ออกเอง (ไม่มี corresponding issuance log)
 
 ## Phase: containment
-### Sub: scope_and_blast_radius [T1606]
+### Sub: scope_and_blast_radius [T1606] {reactive}
 - ช่วงแรกมักยังไม่รู้ว่า assertion ถูก forge จากต้นทางใด — ให้ **contain ที่ชั้น trust ของ token ไว้ก่อน** จนกว่าจะ scope ได้ชัดว่า cert/secret ใดรั่ว แล้วค่อยตัดที่เจาะจง
 - จำกัด blast radius ที่ **ตัวทรัพยากร** ไม่ใช่แค่ชั้น auth: ตัด/ลดสิทธิ์บัญชี-บทบาทที่ forged credential กำลังเข้าถึง เพราะ follow-on คือ Use Alternate Authentication Material (T1550) ที่เอา credential ปลอมไปใช้ต่อ
 - เก็บ **หลักฐาน token/assertion ที่ผิดปกติ** (raw token, timestamp, ปลายทางที่ถูกเข้าถึง) ก่อนหมุน key/cert เพื่อไม่ให้หลักฐานหายและใช้ scope ผลกระทบต่อได้
 
-### Sub: federation_isolation [T1606.002]
+### Sub: federation_isolation [T1606.002] {reactive}
 - **แยก/ระงับ AD FS server หรือ IdP ที่สงสัยว่า token-signing certificate รั่ว** ออกจากการออก token ชั่วคราว — Golden SAML ให้ผู้โจมตี forge assertion ของ user ใดก็ได้โดยไม่ต้องรู้รหัสผ่าน จึงต้องตัดที่ต้นทางการเซ็น
 - **เพิกถอน session ฝั่ง relying party / cloud app** (revoke refresh token, force sign-out ทุก session ที่ IdP) — SAML assertion อายุสั้น แต่มักถูกแลกเป็น session ยาวที่ปลายทางไปแล้ว การ revoke cert อย่างเดียวไม่ตัด session ที่ออกไปก่อนหน้า
 - ในคลาวด์: ระงับ/จำกัดสิทธิ์ที่ออก credential ได้เอง เช่น `sts:AssumeRole` / `sts:GetFederationToken` (AWS) สำหรับ principal ที่ไม่ควรมี — กันการต่ออายุการเข้าถึงระหว่างช่วง contain
 
 ## Phase: eradication
-### Sub: secret_and_key_rotation [T1606]
+### Sub: secret_and_key_rotation [T1606] {reactive}
 - **หมุน secret material ทั้งชุดที่ forge ได้**: cookie signing/encryption key, JWT/OIDC signing key, API secret, ค่า seed ที่ deterministic — ครอบทุกแอปที่ใช้ key ร่วมกัน ไม่ใช่แค่ตัวที่ยิง alert
 - ก่อนออก key ใหม่ ต้องหาให้เจอว่า **secret รั่วได้อย่างไร** (config leak, source code, memory/backup ที่เข้าถึงได้) แล้วปิดต้นตอก่อน ไม่งั้นจะถูก forge ซ้ำด้วย key ใหม่
 - **Audit สิทธิ์เข้าถึง key store / secret manager** (M1047) — ตรวจว่าใครอ่าน secret ได้บ้าง แล้วลดสิทธิ์ให้เหลือเท่าที่จำเป็น
 
-### Sub: saml_cert_reissue [T1606.002]
+### Sub: saml_cert_reissue [T1606.002] {reactive}
 - **ออก token-signing certificate ใหม่และ revoke ใบเดิม** — สำหรับ AD FS ต้อง roll ใบ **สองรอบ** (primary + secondary) เพื่อล้างใบเก่าออกจากระบบจริง มิฉะนั้นใบเดิมยัง forge token ได้อยู่
 - **Audit federation trust ทั้งหมด** (M1015): ลบ relying party trust / claims provider trust ที่ผู้โจมตีอาจตั้งขึ้นเอง และตรวจว่าไม่มี trust ชี้ไปยัง AD FS ปลอมของผู้โจมตี
 - จำกัด **สิทธิ์ export certificate และสิทธิ์ตั้ง federation trust** ให้เหลือเฉพาะ admin ที่จำเป็น — ความสามารถนี้แหละที่เปลี่ยนการยึด host ธรรมดาให้กลายเป็น Golden SAML

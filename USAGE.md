@@ -59,7 +59,7 @@ pip install -r requirements.txt
 
 macOS/Linux บางเครื่องต้องใช้ `python3` แทน `python`
 
-> ครั้งแรกที่รัน `01_ingest.py` ChromaDB จะดาวน์โหลด embedding model `all-MiniLM-L6-v2` (~80 MB) อัตโนมัติ ต้องต่อเน็ต
+> ครั้งแรกที่รัน `01_ingest.py` (หรือ start `api.py`) จะดาวน์โหลด embedding model `intfloat/multilingual-e5-small` (~470 MB) จาก Hugging Face อัตโนมัติ ต้องต่อเน็ต — ต้องติดตั้ง `sentence-transformers` ตาม `requirements.txt` ก่อน (ดึง PyTorch มาด้วย; มี GPU ให้ติดตั้ง torch แบบ CUDA เอง) · เปลี่ยนโมเดลเมื่อไหร่ต้องรัน `01_ingest.py` ใหม่ (HANDOFF.md §4.1)
 >
 > `.venv/` และ `chroma_db/` เป็นของใครของมัน ไม่ต้อง commit — แต่ละคนสร้างเองบนเครื่องตัวเอง
 

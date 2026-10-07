@@ -77,7 +77,7 @@ source_doc: Credential_Dumping_IR_Playbook_v1
 
 ## Phase: recovery
 ### Sub: service_restoration
-- **คืนสิทธิ์บัญชีทีละขั้น** หลังยืนยัน Credential Guard/WDigest ถูกปิดใช้ (`UseLogonCredential=0`) บนเครื่องที่เกี่ยวข้องแล้วเท่านั้น — ไม่คืนสิทธิ์ก่อนปิดช่องโหว่นี้
+- **คืนสิทธิ์บัญชีทีละขั้น** หลังยืนยันว่า **Credential Guard เปิดใช้งานแล้ว** และ **WDigest ถูกปิด** (`UseLogonCredential=0`) บนเครื่องที่เกี่ยวข้องแล้วเท่านั้น — ไม่คืนสิทธิ์ก่อนปิดช่องโหว่นี้
 - **ยืนยันการ reset krbtgt สำเร็จ 2 ครั้ง** และ replicate ไปทุก Domain Controller ก่อนประกาศว่าปิดเคส (`repadmin /replsummary`)
 - **คืนเครื่องเข้าเครือข่าย** หลังผ่าน offline scan (EDR/AV) ยืนยันสะอาด ไม่ใช่แค่ isolate แล้วรีบคืนกลับ
 - แจ้ง **Application Owner / CISO** ว่าระบบกลับมาปกติ พร้อมระบุ credential ชุดใดถูก rotate ไปแล้วบ้าง

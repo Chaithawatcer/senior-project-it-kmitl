@@ -19,10 +19,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import chromadb
-from chromadb.utils import embedding_functions
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
+from embedding import QueryEmbeddingFunction
 from central_schema import (
     AlertIngestRequest,
     IntelIngestRequest,
@@ -41,9 +41,9 @@ ABUSEIPDB_API_KEY = os.getenv("ABUSEIPDB_API_KEY", "")
 # store ถาวรว่า MISP event (uuid) ไหนเจน playbook ไปแล้ว — ค้างข้าม restart (ต่าง _INTEL ที่เป็น in-memory)
 PROCESSED_DB_PATH = os.getenv("OMNISSIAH_STATE_DB", str(Path(__file__).parent / "state.db"))
 
-# ⚠️ ต้องเป็นตัวเดียวกับตอน ingest เป๊ะๆ (all-MiniLM-L6-v2)
+# ⚠️ ต้องเป็นโมเดลเดียวกับตอน ingest เป๊ะๆ — ทั้งสองฝั่งใช้ embedding.py (multilingual-e5-small)
 #    ถ้าเปลี่ยน model retrieval จะพังเงียบๆ — คืน chunk มั่วโดยไม่ error
-EMBEDDING_FN = embedding_functions.DefaultEmbeddingFunction()
+EMBEDDING_FN = QueryEmbeddingFunction()
 
 state: dict = {}
 
@@ -640,13 +640,15 @@ class RetrieveRequest(BaseModel):
     query: str
     top_k: int = 5
     doc_types: list[str] | None = None  # None = ทุก doc_type; ใช้กรอง playbook/defense/mitre
+    # None = ทุก stance; เชิงรุกส่ง ["proactive", "both"] เพื่อตัด chunk ที่ต้องมีเหตุเกิดก่อน (01_ingest.py SUB_STANCE_RE)
+    stances: list[str] | None = None
 
 
 @app.post("/retrieve", dependencies=[Depends(verify_key)])
 def retrieve(req: RetrieveRequest):
     """
     Hybrid retrieval — ยกมาจาก query_rag() ใน 02_generate.py
-      ชั้น 1: metadata pre-filter ด้วย phase (+ doc_type ถ้าระบุ) (Chroma ทำ)
+      ชั้น 1: metadata pre-filter ด้วย phase (+ doc_type, stance ถ้าระบุ) (Chroma ทำ)
       ชั้น 2: technique post-filter (Python ทำ — เพราะ Chroma ใช้ $contains กับ array ไม่ได้)
       ไม่มี silent fallback: ถ้าไม่ match technique เลย คืน chunks ว่าง แล้วให้ธง ⚠️ ขึ้น
 
@@ -655,14 +657,12 @@ def retrieve(req: RetrieveRequest):
     """
     collection = state["collection"]
 
-    where_clause: dict = {"phase": {"$eq": req.phase}}
+    conditions: list[dict] = [{"phase": {"$eq": req.phase}}]
     if req.doc_types:
-        where_clause = {
-            "$and": [
-                {"phase": {"$eq": req.phase}},
-                {"doc_type": {"$in": req.doc_types}},
-            ]
-        }
+        conditions.append({"doc_type": {"$in": req.doc_types}})
+    if req.stances:
+        conditions.append({"stance": {"$in": req.stances}})
+    where_clause: dict = conditions[0] if len(conditions) == 1 else {"$and": conditions}
 
     results = collection.query(
         query_texts=[req.query],

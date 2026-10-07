@@ -8,11 +8,12 @@ import os
 import json
 import re
 import chromadb
-from chromadb.utils import embedding_functions
 from pathlib import Path
 from rich.console import Console
 from rich.table import Table
 from rich.progress import track
+
+from embedding import MODEL_NAME, QueryEmbeddingFunction, embed_passages
 
 console = Console()
 
@@ -21,12 +22,21 @@ PLAYBOOKS_DIR = Path(__file__).parent / "playbooks"
 CHROMA_DIR = str(Path(__file__).parent / "chroma_db")
 COLLECTION_NAME = "omnissiah_procedures"
 
-# ใช้ sentence-transformers รัน local ไม่ต้องใช้ API key
-EMBEDDING_FN = embedding_functions.DefaultEmbeddingFunction()
+# โมเดล embedding อยู่ที่ embedding.py (multilingual-e5-small, รัน local ไม่ต้องใช้ API key) — ใช้ร่วมกับ api.py
+# collection ผูก QueryEmbeddingFunction (ฝั่ง query) ส่วนเอกสาร embed เองด้วย embed_passages() ตอน add
+EMBEDDING_FN = QueryEmbeddingFunction()
 
 # regex สำหรับแท็กเทคนิคระดับ Sub: จับ [...] ที่ท้ายหัวข้อ + ดึง T-code รูปแบบ MITRE
 SUB_TECH_TAG_RE = re.compile(r"\[([^\]]*)\]\s*$")
 MITRE_TECH_RE = re.compile(r"T\d{4}(?:\.\d{3})?")
+
+# stance ของ chunk — แยกเนื้อหาที่ "ต้องมีเหตุเกิดก่อน" (isolate, reset krbtgt หลังรั่ว, ล้างบัญชีที่ถูกยึด)
+# ออกจากมาตรการที่ทำล่วงหน้าได้ เพื่อให้ pipeline เชิงรุกไม่ดึงขั้นตอนตอบสนองเหตุไปเขียนในแผนป้องกัน
+#   reactive  = ใช้ได้เฉพาะเชิงรับ   proactive = เชิงป้องกันล้วน   both = ใช้ได้ทั้งสองฝั่ง
+# ระบุราย Sub ด้วยป้ายท้ายหัวข้อ (หลังแท็กเทคนิค): "### Sub: domain_db_containment [T1003.003] {reactive}"
+# ไม่มีป้าย → ค่า default ตาม doc_type ใน DEFAULT_STANCE
+SUB_STANCE_RE = re.compile(r"\{(reactive|proactive|both)\}\s*$")
+DEFAULT_STANCE = {"playbook": "reactive", "mitre": "proactive", "defense": "both"}
 
 
 def parse_frontmatter(text: str) -> tuple[dict, str]:
@@ -80,6 +90,7 @@ def chunk_playbook(filepath: Path) -> list[dict]:
     current_phase = None
     current_sub = None
     current_sub_techs = None  # แท็กเทคนิคระดับ Sub (None = ใช้ของทั้งเล่มแทน)
+    current_stance = None  # ป้าย stance ระดับ Sub (None = DEFAULT_STANCE ตาม doc_type)
     buffer = []
 
     def flush_chunk():
@@ -106,6 +117,7 @@ def chunk_playbook(filepath: Path) -> list[dict]:
                         "severity": severity,
                         "source_doc": source_doc,
                         "doc_type": doc_type,
+                        "stance": current_stance or DEFAULT_STANCE.get(doc_type, "both"),
                         "chunk_type": f"{current_phase}_{current_sub}",
                     }
                 })
@@ -118,6 +130,7 @@ def chunk_playbook(filepath: Path) -> list[dict]:
             current_phase = phase_match.group(1).strip().lower().replace(" ", "_")
             current_sub = None
             current_sub_techs = None
+            current_stance = None
             buffer = []
             continue
 
@@ -126,6 +139,9 @@ def chunk_playbook(filepath: Path) -> list[dict]:
         if sub_match:
             flush_chunk()
             raw_sub = sub_match.group(1).strip()
+            stance_tag = SUB_STANCE_RE.search(raw_sub)
+            current_stance = stance_tag.group(1) if stance_tag else None
+            raw_sub = SUB_STANCE_RE.sub("", raw_sub).strip()  # ตัดป้าย stance ก่อน แท็กเทคนิคจะได้อยู่ท้ายหัวข้อ
             tag = SUB_TECH_TAG_RE.search(raw_sub)
             if tag:
                 sub_techs = MITRE_TECH_RE.findall(tag.group(1))
@@ -156,7 +172,8 @@ def chunk_playbook(filepath: Path) -> list[dict]:
 def main():
     console.print("\n[bold cyan]🚀 Omnissiah RAG Ingestion Pipeline[/bold cyan]")
     console.print(f"📁 Playbooks directory: {PLAYBOOKS_DIR}")
-    console.print(f"🗄️  ChromaDB path: {CHROMA_DIR}\n")
+    console.print(f"🗄️  ChromaDB path: {CHROMA_DIR}")
+    console.print(f"🧠 Embedding model: {MODEL_NAME}\n")
 
     # เชื่อมต่อ ChromaDB
     client = chromadb.PersistentClient(path=CHROMA_DIR)
@@ -208,6 +225,8 @@ def main():
             ids=[c["id"] for c in batch],
             documents=[c["content"] for c in batch],
             metadatas=[c["metadata"] for c in batch],
+            # ต้องส่ง embeddings เอง: e5 ใช้ prefix "passage: " กับเอกสาร ต่างจาก "query: " ของ EMBEDDING_FN
+            embeddings=embed_passages([c["content"] for c in batch]),
         )
 
     console.print(f"\n[bold green]✅ Ingestion สำเร็จ! {len(all_chunks)} chunks พร้อมใช้งานใน ChromaDB[/bold green]")

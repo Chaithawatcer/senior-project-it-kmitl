@@ -50,19 +50,19 @@ doc_type: defense
 - เฝ้า **Security Event 4662** ที่มี GUID ของ DS-Replication-Get-Changes(-All) จาก principal ที่ **ไม่ใช่ DC** (บ่งชี้ DCSync), และการสร้าง/คัดลอก `ntds.dit` ผ่าน VSS
 
 ## Phase: containment
-### Sub: scope_and_isolate [T1003]
+### Sub: scope_and_isolate [T1003] {reactive}
 - **ตัดสินขอบเขตก่อนเลือกมาตรการ**: ถ้าเป็น NTDS/DCSync ให้ถือว่า **ทุก credential ในโดเมนหลุด** (รวม krbtgt) → ยกระดับเป็น domain compromise ทันที; ถ้าเป็น dump บน host เดียว blast radius = เฉพาะบัญชีที่เคยล็อกอินเครื่องนั้น — contain ตามระดับที่ scope ได้
 - **ตัด follow-on ที่เป็นเป้าหมายจริง**: hash/secret ที่ dump ได้จะถูกเอาไปใช้เป็น Use Alternate Authentication Material (T1550 — Pass-the-Hash/Ticket) — ระงับ/ลดสิทธิ์บัญชีที่หลุด และ revoke session/ticket ที่ปลายทาง ไม่ใช่แค่ล้างเครื่องมือ dump
 - เก็บ **หลักฐานทันที** (Sysmon EID 10 การเข้าถึง LSASS, Event 4662 replication, memory image, registry hive ที่ถูกแตะ) ก่อน remediate — สถานะบางส่วนอยู่ในหน่วยความจำ หายหลัง reboot
 
-### Sub: host_memory_and_secret_containment [T1003.001, T1003.004, T1003.005]
+### Sub: host_memory_and_secret_containment [T1003.001, T1003.004, T1003.005] {reactive}
 - **Isolate host และบังคับ reset credential ที่ resident บนเครื่องนั้น**: LSASS memory (.001), LSA Secrets (.004), และ cached domain credentials (.005) เปิดเผยบัญชีที่เคยล็อกอิน/service ที่รันบน host — ถือว่าบัญชีเหล่านั้นหลุดทั้งหมด บังคับ reset + revoke session
 - ให้ความสำคัญกับ **บัญชี privileged ที่เคยล็อกอินเครื่องที่โดน** ก่อน (domain admin, service account สิทธิ์สูง) เพราะ hash ของมันมีมูลค่าต่อการขยายผลสูงสุด
 
-### Sub: local_hive_containment [T1003.002]
+### Sub: local_hive_containment [T1003.002] {reactive}
 - **รีเซ็ตรหัส local account ทั้งหมดบน host ที่โดน** (โดยเฉพาะ local administrator): SAM hive เก็บ hash ของบัญชี local — ถ้าใช้รหัส local admin ร่วมกันหลายเครื่อง ให้ถือว่าทุกเครื่องที่ใช้รหัสเดียวกันหลุดด้วย และเร่ง rollout LAPS
 
-### Sub: domain_db_containment [T1003.003, T1003.006]
+### Sub: domain_db_containment [T1003.003, T1003.006] {reactive}
 - **ถือเป็น domain compromise เต็มรูปแบบ**: NTDS.dit (.003) และ DCSync (.006) ดึง hash ได้ทั้งโดเมน — เริ่ม **reset krbtgt สองรอบ** (ดู T1558.001), reset บัญชี privileged และวางแผน mass password reset
 - **ตัดสิทธิ์ replication ที่ผิดปกติทันที**: เพิกถอนสิทธิ์ "Replicating Directory Changes / All" ออกจาก principal ที่ไม่ใช่ DC (DCSync อาศัยสิทธิ์นี้) และ isolate DC/host ที่เป็นต้นทางการ replicate ผิดปกติ
 
@@ -88,7 +88,7 @@ doc_type: defense
 - ตรวจ **ACL ของ domain object** หา principal ที่ถูกเพิ่มสิทธิ์ replication อย่างผิดปกติ (มักเป็น backdoor ที่ผู้โจมตีวางไว้) แล้วลบทิ้ง
 
 ## Phase: recovery
-### Sub: credential_reset_baseline [T1003]
+### Sub: credential_reset_baseline [T1003] {reactive}
 - **รีเซ็ต credential ตามขอบเขตที่ scope ได้**: host เดียว → บัญชีที่เคยล็อกอินเครื่องนั้น; domain-wide (NTDS/DCSync) → mass reset รวม krbtgt สองรอบ + service account ทั้งชุด — ไม่รีเซ็ตครึ่งๆ กลางๆ เพราะ hash ที่เหลือยังใช้ Pass-the-Hash ได้
 - ตั้ง **least-privilege + tiered admin เป็น baseline ใหม่** และทบทวนสิทธิ์สูงเป็นรอบ เพื่อลด credential ที่จะ dump ได้ในอนาคต
 
