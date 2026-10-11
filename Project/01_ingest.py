@@ -13,7 +13,7 @@ from rich.console import Console
 from rich.table import Table
 from rich.progress import track
 
-from embedding import MODEL_NAME, QueryEmbeddingFunction, embed_passages
+from embedding import MAX_TOKENS, MODEL_NAME, QueryEmbeddingFunction, embed_passages, passage_token_count
 
 console = Console()
 
@@ -169,6 +169,62 @@ def chunk_playbook(filepath: Path) -> list[dict]:
     return chunks
 
 
+def _split_units(text: str, sep: str, max_tokens: int) -> list[tuple[str, str]]:
+    """แตกข้อความเป็นหน่วยที่แต่ละหน่วยไม่เกิน max_tokens: ย่อหน้า → บรรทัด → ตัดตามตัวอักษร (คืน (ตัวคั่นข้างหน้า, ข้อความ))"""
+    if passage_token_count(text) <= max_tokens:
+        return [(sep, text)]
+    if "\n" in text:
+        units = []
+        for i, line in enumerate(text.split("\n")):
+            units += _split_units(line, sep if i == 0 else "\n", max_tokens)
+        return units
+    # บรรทัดเดียวยาวเกิน (ไม่มีใน KB ปัจจุบัน) — ผ่าครึ่งไปเรื่อยๆ
+    mid = len(text) // 2
+    return _split_units(text[:mid], sep, max_tokens) + _split_units(text[mid:], "", max_tokens)
+
+
+def split_long_chunk(chunk: dict, max_tokens: int = MAX_TOKENS) -> list[dict]:
+    """
+    แบ่ง chunk ที่ยาวเกินขีดจำกัดของ embedding model เป็นหลายชิ้น
+    เดิมส่วนที่เกิน 512 token ถูกตัดทิ้งตอน embed เงียบๆ เนื้อหาท้าย chunk จึงค้นไม่เจอ
+    (39 chunk MITRE เช่น M1036 Account Use Policies ยาว 827 token — HANDOFF.md §0.7(จ))
+    ตัดตามย่อหน้า (บรรทัดว่าง) ก่อน ย่อหน้าที่ยาวเกินค่อยตัดตามบรรทัด
+    ชิ้นที่ 2 เป็นต้นไปขึ้นต้นด้วยหัวเรื่องของ chunk เดิม (เช่น **M1036 — Account Use Policies**) ให้ embedding รู้บริบท
+    ชิ้นแรกใช้ id เดิม ชิ้นถัดไปเติม _p2, _p3 · metadata เหมือนเดิม + part / parts / part_of
+    """
+    content = chunk["content"]
+    if passage_token_count(content) <= max_tokens:
+        return [chunk]
+
+    first_line = content.split("\n", 1)[0].strip()
+    title = first_line if first_line.startswith("**") and first_line.endswith("**") else None
+    header = f"{title} (ต่อ)\n\n" if title else ""
+
+    units = []
+    for i, block in enumerate(content.split("\n\n")):
+        units += _split_units(block, "" if i == 0 else "\n\n", max_tokens - (passage_token_count(header) if header else 0))
+
+    pieces, cur = [], ""
+    for sep, text in units:
+        candidate = cur + sep + text if cur else text
+        if cur and passage_token_count((header if pieces else "") + candidate) > max_tokens:
+            pieces.append(cur)
+            cur = text
+        else:
+            cur = candidate
+    pieces.append(cur)
+
+    out = []
+    for n, text in enumerate(pieces, start=1):
+        body = text.strip()
+        out.append({
+            "id": chunk["id"] if n == 1 else f"{chunk['id']}_p{n}",
+            "content": body if n == 1 else header + body,
+            "metadata": {**chunk["metadata"], "part": n, "parts": len(pieces), "part_of": chunk["id"]},
+        })
+    return out
+
+
 def main():
     console.print("\n[bold cyan]🚀 Omnissiah RAG Ingestion Pipeline[/bold cyan]")
     console.print(f"📁 Playbooks directory: {PLAYBOOKS_DIR}")
@@ -205,7 +261,15 @@ def main():
         all_chunks.extend(chunks)
         console.print(f"[green]✓[/green] {filepath.name}: {len(chunks)} chunks")
 
-    console.print(f"\n[bold]📦 รวม: {len(all_chunks)} chunks จาก {len(all_playbook_files)} playbooks[/bold]\n")
+    console.print(f"\n[bold]📦 รวม: {len(all_chunks)} chunks จาก {len(all_playbook_files)} playbooks[/bold]")
+
+    # แบ่ง chunk ที่ยาวเกิน MAX_TOKENS ของ embedding model (เดิมส่วนเกินถูกตัดทิ้งตอน embed)
+    split_chunks = [piece for chunk in all_chunks for piece in split_long_chunk(chunk)]
+    n_long = sum(1 for c in split_chunks if c["metadata"].get("part") == 1)
+    if n_long:
+        console.print(f"[yellow]✂️  แบ่ง {n_long} chunk ที่ยาวเกิน {MAX_TOKENS} token → รวมเป็น {len(split_chunks)} chunks[/yellow]")
+    all_chunks = split_chunks
+    console.print()
 
     # ตรวจ duplicate IDs แก้ไขให้ unique
     id_counts = {}

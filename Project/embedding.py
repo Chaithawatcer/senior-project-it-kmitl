@@ -18,6 +18,8 @@ collection จึงผูก QueryEmbeddingFunction ทั้งตอนสร
 from chromadb import Documents, EmbeddingFunction, Embeddings
 
 MODEL_NAME = "intfloat/multilingual-e5-small"
+# ขีดจำกัดของโมเดล — ข้อความที่ยาวกว่านี้ถูกตัดทิ้งตอน embed เงียบๆ 01_ingest.py จึงแบ่ง chunk ยาวก่อน (split_long_chunk)
+MAX_TOKENS = 512
 
 _model = None
 
@@ -29,6 +31,11 @@ def _get_model():
         from sentence_transformers import SentenceTransformer
         _model = SentenceTransformer(MODEL_NAME)
     return _model
+
+
+def passage_token_count(text: str) -> int:
+    """จำนวน token ของ chunk ตามที่ถูก embed จริง (รวม prefix "passage: " และ special token)"""
+    return len(_get_model().tokenizer("passage: " + text, verbose=False)["input_ids"])
 
 
 def embed_passages(texts: list[str]) -> list[list[float]]:

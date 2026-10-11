@@ -12,6 +12,7 @@ import re
 import sqlite3
 import threading
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 from contextlib import asynccontextmanager
@@ -520,11 +521,15 @@ SECTIONS = [
     {
         "phase": "preparation",
         "heading": "Phase 1: Preparation",
+        # เดิมสั่งระดมทีม/เปิด case log ซึ่ง KB ไม่มีเนื้อหารองรับ LLM จึงแต่งเอง 3 ใน 4 แถว และคัดลอกวลีในคำสั่งไปเป็น
+        # ชื่อขั้นตอนทุกแถว (เล่ม 1 ปัญหาข้อ 4) — ปรับให้ขอสิ่งที่ chunk phase preparation มีจริง (log/telemetry,
+        # สถานะมาตรการป้องกัน, สิทธิ์/บัญชี) ในมุมของการเตรียมสอบสวนเหตุนี้ ถ้าต้องการขั้นตอนเตรียมทีม IR ต้องเพิ่มใน KB ก่อน
         "fill_instruction": (
             "สร้างตาราง Markdown คอลัมน์: | ขั้นตอน | การกระทำ | ผู้รับผิดชอบ |\n"
-            "เนื้อหา: การเตรียมความพร้อมเฉพาะเหตุนี้ก่อนลงมือ — ระดมทีมตอบสนอง/กำหนดบทบาทหน้าที่, "
-            "เปิดช่องทางสื่อสารและช่องทางบันทึกเหตุการณ์ (case log), เตรียมเครื่องมือ/สิทธิ์การเข้าถึงที่จำเป็น, "
-            "และเก็บรักษาหลักฐานเบื้องต้น (preserve evidence) ก่อนเริ่ม containment"
+            "เนื้อหา: สิ่งที่ต้องเตรียมหรือยืนยันให้พร้อมก่อนลงมือตอบสนองเหตุนี้ โดยดึงจาก KNOWLEDGE BASE เท่านั้น เช่น "
+            "log/telemetry ที่ต้องใช้สอบสวน, สถานะมาตรการป้องกันที่มีผลต่อขอบเขตเหตุ (เปิดใช้งานอยู่หรือไม่), "
+            "บัญชี/สิทธิ์และเครื่องมือที่ต้องใช้ และการเก็บรักษาหลักฐานก่อนแตะระบบ — ผูกแต่ละแถวกับ host/บัญชีใน ALERT CONTEXT "
+            "หัวข้อที่ KB ไม่มีให้ข้ามไป ห้ามแต่งขั้นตอนขึ้นเอง"
         ),
     },
     {
@@ -592,7 +597,8 @@ PROACTIVE_SECTIONS = [
             "สร้างตาราง Markdown คอลัมน์: | สิ่งที่ต้องตรวจสอบ | วิธีตรวจสอบ/แหล่งข้อมูล | สิ่งที่บ่งชี้ว่ามีความเสี่ยง/ร่องรอย |\n"
             "เนื้อหา: ประเมินพื้นผิวโจมตี (attack surface) ขององค์กรเทียบกับภัยคุกคามในข่าว และ "
             "threat hunting เชิงรุกด้วย IoC ที่ให้มา (ip/domain/hash/CVE) เพื่อหาว่ามีร่องรอยหรือจุดเสี่ยงอยู่แล้วหรือไม่ "
-            "— ยังไม่ยืนยันว่าถูกโจมตี เป็นการค้นหาเชิงป้องกัน"
+            "— ยังไม่ยืนยันว่าถูกโจมตี เป็นการค้นหาเชิงป้องกัน · IoC ทุกตัวในส่วน IoCs ต้องมีแถวของตัวเอง 1 แถวต่อ 1 IoC "
+            "(เขียนแถว IoC ก่อน แล้วตามด้วยแถวประเมินพื้นผิวโจมตีจาก KB) ถ้าไม่มี IoC ให้เขียนเฉพาะแถวจาก KB"
         ),
     },
     {
@@ -644,13 +650,40 @@ class RetrieveRequest(BaseModel):
     stances: list[str] | None = None
 
 
+def technique_match(req_tech: str, chunk_techs: list[str]) -> str | None:
+    """
+    จับคู่ technique แบบตระกูล (ใช้ตรรกะเดียวกับ family() ใน node Split by Technique / Build Prompt เชิงรุก)
+      exact  = chunk ติดแท็ก technique นี้ตรงตัว
+      child  = chunk ติดแท็ก sub-technique ของ technique ที่ขอ (ขอ T1003 → chunk T1003.006) — เจาะจงกว่า ใช้ได้เต็มที่
+      parent = chunk ติดแท็ก parent ของ technique ที่ขอ (ขอ T1003.006 → chunk T1003) — เนื้อหาภาพรวม ใช้เสริม
+      None   = ไม่เกี่ยว (รวม sibling เช่น T1003.001 กับ T1003.006 — คนละ technique กัน)
+    เทียบเป็นรายการ ไม่ใช่ substring ของ string เดิม (เดิม "T1003.006" in "T1003" = False จึงไม่ได้ chunk ตัวแม่)
+    """
+    if req_tech in chunk_techs:
+        return "exact"
+    if any(t.startswith(req_tech + ".") for t in chunk_techs):
+        return "child"
+    if any(req_tech.startswith(t + ".") for t in chunk_techs):
+        return "parent"
+    return None
+
+
 @app.post("/retrieve", dependencies=[Depends(verify_key)])
 def retrieve(req: RetrieveRequest):
     """
     Hybrid retrieval — ยกมาจาก query_rag() ใน 02_generate.py
       ชั้น 1: metadata pre-filter ด้วย phase (+ doc_type, stance ถ้าระบุ) (Chroma ทำ)
-      ชั้น 2: technique post-filter (Python ทำ — เพราะ Chroma ใช้ $contains กับ array ไม่ได้)
+      ชั้น 2: technique post-filter แบบตระกูล (Python ทำ — เพราะ Chroma ใช้ $contains กับ array ไม่ได้)
       ไม่มี silent fallback: ถ้าไม่ match technique เลย คืน chunks ว่าง แล้วให้ธง ⚠️ ขึ้น
+
+    จัดอันดับทั้ง pool ของ phase (ไม่ตัดที่ 30 อันดับก่อนกรอง technique เหมือนเดิม — เดิม chunk ที่ตรง technique
+    แต่ความคล้ายอยู่อันดับ 31+ หลุดทั้งที่ KB มี จน playbook ขึ้น ⚠️ ผิด เช่น T1556 eradication, เล่ม 1 ปัญหาข้อ 1)
+    แล้วเลือก top_k ตามลำดับ:
+      1. ให้ทุก technique ที่ขอมี chunk อย่างน้อย 1 ชิ้น (alert ที่มีหลาย technique จะไม่ถูก technique เดียวกินทุกช่อง)
+      2. เติมที่เหลือด้วย chunk exact/child ตามความคล้าย
+      3. ถ้ายังไม่ครบ เติมด้วย chunk parent (ภาพรวมของ technique แม่) ตามความคล้าย
+    missing_techniques = technique ที่ทั้ง pool ไม่มี chunk ในตระกูลเลย (KB ไม่มีจริง ไม่ใช่แค่ไม่ติด top_k)
+    partial_techniques = technique ที่มีแค่ chunk ระดับ parent รองรับ (ไม่มีเนื้อหาเจาะจง)
 
     หมายเหตุ: ยังไม่ implement tiering เต็มรูปแบบ (primary/secondary ตาม doc_type)
     ตาม ARCHITECTURE.md §4 — ตอนนี้ doc_type เป็นแค่ filter ธรรมดา ไม่ได้ตัดสิน grounding tier
@@ -664,38 +697,66 @@ def retrieve(req: RetrieveRequest):
         conditions.append({"stance": {"$in": req.stances}})
     where_clause: dict = conditions[0] if len(conditions) == 1 else {"$and": conditions}
 
-    results = collection.query(
-        query_texts=[req.query],
-        n_results=30,  # ดึงเผื่อ เพราะต้องกรองซ้ำฝั่ง Python
-        where=where_clause,
-        include=["documents", "metadatas"],
-    )
+    # ขนาด pool หลังกรอง metadata (หลักสิบ chunk ต่อ phase) — ดึงอันดับครบทั้ง pool ก่อนกรอง technique
+    pool_size = len(collection.get(where=where_clause, include=[])["ids"])
+    docs, metas = [], []
+    if pool_size:
+        results = collection.query(
+            query_texts=[req.query],
+            n_results=pool_size,
+            where=where_clause,
+            include=["documents", "metadatas"],
+        )
+        docs = results["documents"][0] if results["documents"] else []
+        metas = results["metadatas"][0] if results["metadatas"] else []
 
-    docs = results["documents"][0] if results["documents"] else []
-    metas = results["metadatas"][0] if results["metadatas"] else []
-
-    chunks = []
-    matched = set()
+    # candidate ทุกชิ้นในตระกูลของ technique ที่ขอ เรียงตามความคล้าย (ลำดับที่ Chroma คืนมา)
+    candidates = []
     for doc, meta in zip(docs, metas):
-        chunk_techs = meta.get("technique_ids", "")
-        hits = [t for t in req.technique_ids if t in chunk_techs]
-        if hits:
-            matched.update(hits)
-            chunks.append({
+        chunk_techs = [t.strip() for t in meta.get("technique_ids", "").split(",") if t.strip()]
+        kinds = {t: k for t in req.technique_ids if (k := technique_match(t, chunk_techs))}
+        if kinds:
+            candidates.append({
                 "text": doc,
                 "source_doc": meta.get("source_doc", "unknown"),
                 "threat_name": meta.get("threat_name", ""),
                 "doc_type": meta.get("doc_type", "playbook"),
-                "technique_ids": [t.strip() for t in chunk_techs.split(",") if t.strip()],
+                "technique_ids": chunk_techs,
+                # chunk ที่ตรง technique ใดตัวหนึ่งแบบ exact/child ถือว่าเจาะจง แม้จะเป็น parent ของอีกตัว
+                "match": "specific" if any(k != "parent" for k in kinds.values()) else "parent",
+                "_kinds": kinds,
             })
-        if len(chunks) >= req.top_k:
+
+    # ลำดับพิจารณา: ชิ้นเจาะจงทั้งหมดก่อน แล้วค่อยชิ้นภาพรวม (ภายในกลุ่มเรียงตามความคล้าย)
+    order = [i for i, c in enumerate(candidates) if c["match"] == "specific"] + \
+            [i for i, c in enumerate(candidates) if c["match"] == "parent"]
+
+    chosen: list[int] = []
+    for tech in req.technique_ids:  # 1. ทุก technique ได้อย่างน้อย 1 ชิ้น
+        if len(chosen) >= req.top_k or any(tech in candidates[i]["_kinds"] for i in chosen):
+            continue
+        first = next((i for i in order if tech in candidates[i]["_kinds"]), None)
+        if first is not None:
+            chosen.append(first)
+    for i in order:  # 2-3. เติมที่เหลือ
+        if len(chosen) >= req.top_k:
             break
+        if i not in chosen:
+            chosen.append(i)
+    # ส่งเข้า prompt ชิ้นเจาะจงก่อน แล้วเรียงตามความคล้ายเหมือนเดิม
+    chosen.sort(key=order.index)
+
+    covered = {t for c in candidates for t in c["_kinds"]}
+    specific_covered = {t for c in candidates for t, k in c["_kinds"].items() if k != "parent"}
+    chunks = [{k: v for k, v in candidates[i].items() if k != "_kinds"} for i in chosen]
 
     return {
         "phase": req.phase,
         "chunks": chunks,
-        "matched_techniques": sorted(matched),
-        "missing_techniques": [t for t in req.technique_ids if t not in matched],
+        "matched_techniques": sorted(covered),
+        "missing_techniques": [t for t in req.technique_ids if t not in covered],
+        "partial_techniques": [t for t in req.technique_ids if t in covered and t not in specific_covered],
+        "pool_size": pool_size,
         "fallback_used": False,
     }
 
@@ -822,6 +883,11 @@ class AssembleRequest(BaseModel):
     alert: dict = {}
     sections: list[Section]
     missing_techniques: list[str] = []
+    # technique ที่ KB มีแค่เนื้อหาระดับ technique แม่ (เช่นขอ T1078.002 ได้แค่ chunk T1078) — จาก /retrieve
+    partial_techniques: list[str] = []
+    # ผล /retrieve ราย phase [{phase, missing_techniques, partial_techniques}] จาก node Aggregate Sections
+    # มีแล้วธง coverage จะบอกได้ว่าขาดที่ phase ไหน (ไม่มี = workflow เก่า แสดงแบบรวมทั้งใบเหมือนเดิม)
+    coverage: list[dict] = []
     fallback_used: bool = False
     job_id: str | None = None
     ncsc: NcscAssessment | None = None  # ผลจาก POST /assess/severity — None ถ้ายังไม่เรียก
@@ -1061,6 +1127,30 @@ def build_step_escalation_matrix(sections: list[Section], ncsc: NcscAssessment |
     return lines
 
 
+# ตัวอักษรที่เนื้อหา playbook ควรมี: ไทย + ละติน (ตัวเลข สัญลักษณ์ และ emoji ไม่ใช่ตัวอักษร จึงผ่านอยู่แล้ว)
+# Gemini พิมพ์คำเพี้ยนที่มีอักษรระบบอื่นปนแทบทุกรอบ เช่น "นظอเรนซิก" (อาหรับ), "เอ็นㄷพ้อยท์" (เกาหลี)
+# (เล่ม 1 ปัญหาข้อ 9, HANDOFF §0.6(ข) ข้อ 3) — ตรวจแล้วขึ้นธงให้ reviewer เท่านั้น ไม่แก้ข้อความเอง
+_ALLOWED_LETTER_NAMES = ("LATIN", "THAI", "COMBINING", "VARIATION SELECTOR", "MICRO SIGN")
+
+
+def find_foreign_script(text: str, context: int = 12) -> list[str]:
+    """คืนข้อความรอบตัวอักษรที่ไม่ใช่ไทย/ละติน (ไม่ซ้ำ) เพื่อแสดงให้ reviewer เห็นว่าผิดตรงไหน"""
+    spans: list[list[int]] = []
+    for i, ch in enumerate(text):
+        if unicodedata.category(ch)[0] in "LM" and not unicodedata.name(ch, "").startswith(_ALLOWED_LETTER_NAMES):
+            if spans and i - spans[-1][1] <= 1:
+                spans[-1][1] = i
+            else:
+                spans.append([i, i])
+    found: list[str] = []
+    for start, end in spans:
+        snippet = text[max(0, start - context): end + 1 + context]
+        snippet = re.sub(r"\s+", " ", snippet.replace("|", " ").replace("`", "'")).strip()
+        if snippet not in found:
+            found.append(snippet)
+    return found
+
+
 @app.post("/playbooks/assemble", dependencies=[Depends(verify_key)])
 def assemble(req: AssembleRequest):
     if req.playbook_type == "proactive":
@@ -1068,12 +1158,52 @@ def assemble(req: AssembleRequest):
     else:
         parts = [f"# 🛡️ Incident Response Playbook: {req.threat_name}", ""]
 
-    if req.missing_techniques:
+    if req.coverage:
+        # ระบุราย phase — เดิมรวมทั้งใบ technique ที่ขาดแค่ phase เดียวก็ขึ้นเหมือนไม่มีข้อมูลทั้ง playbook
+        heading_of = {s.phase: s.heading for s in req.sections}
+
+        def by_tech(key: str) -> dict[str, list[str]]:
+            found: dict[str, list[str]] = {}
+            for cov in req.coverage:
+                for t in cov.get(key) or []:
+                    found.setdefault(t, []).append(heading_of.get(cov.get("phase"), cov.get("phase", "?")))
+            return found
+
+        missing_at, partial_at = by_tech("missing_techniques"), by_tech("partial_techniques")
+    else:
+        missing_at = {t: [] for t in req.missing_techniques}
+        partial_at = {t: [] for t in req.partial_techniques if t not in req.missing_techniques}
+
+    def where(phases: list[str]) -> str:
+        return f" — ใน {', '.join(phases)}" if phases else ""
+
+    if missing_at:
         parts += [
             "> [!WARNING]",
             "> **⚠️ Knowledge Coverage Warning**",
-            f"> ไม่พบขั้นตอนรองรับ technique: {', '.join(req.missing_techniques)}",
+            *[f"> ไม่พบขั้นตอนรองรับ technique: {t}{where(p)}" for t, p in missing_at.items()],
             "> เนื้อหาส่วนที่เกี่ยวข้องอาจไม่มีข้อมูลจริงรองรับ — ต้องผ่านการตรวจสอบโดย analyst",
+            "",
+        ]
+    if partial_at:
+        parts += [
+            "> [!WARNING]",
+            "> **⚠️ Knowledge Coverage: ครอบคลุมบางส่วน**",
+            *[f"> KB ไม่มีเนื้อหาเจาะจงของ technique: {t} ใช้แนวทางของ technique แม่แทน{where(p)}" for t, p in partial_at.items()],
+            "> ต้องตรวจว่ามาตรการใช้กับ sub-technique นี้ได้จริงก่อนอนุมัติ",
+            "",
+        ]
+
+    script_warnings = [
+        {"section": sec.heading, "text": snippet}
+        for sec in req.sections
+        for snippet in find_foreign_script(sec.content)
+    ]
+    if script_warnings:
+        parts += [
+            "> [!WARNING]",
+            "> **⚠️ พบตัวอักษรภาษาอื่นปนในเนื้อหาที่ LLM เขียน** — ระบบไม่แก้ให้ ต้องตรวจและแก้ก่อนอนุมัติ",
+            *[f"> - {w['section']}: `{w['text']}`" for w in script_warnings],
             "",
         ]
 
@@ -1176,7 +1306,7 @@ def assemble(req: AssembleRequest):
             parts += [f"## {sec.heading}", "", sec.content, ""]
         parts += build_step_escalation_matrix(req.sections, req.ncsc)
 
-    return {"markdown": "\n".join(parts)}
+    return {"markdown": "\n".join(parts), "script_warnings": script_warnings}
 
 
 # ---------------------------------------------------------------- store
