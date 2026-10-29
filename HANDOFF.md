@@ -119,7 +119,7 @@ playbook → **ข้อความแจ้งผู้บริหาร + �
 
 - **ทำไมไม่แก้ backend:** `/intel/ingest` สกัด IoC/CVE/T-code/facts จาก field `content` เองด้วย regex (หัวข้อ 0.3) — ดังนั้น Normalize แค่ **"แบน" MISP event ลงเป็นข้อความใน `content`**: เอา `Attribute` (รวมที่อยู่ใน `Object`) + `Galaxy.GalaxyCluster.meta.external_id` (= T-code ของ ATT&CK) + `Tag` มาต่อเป็นบรรทัด แล้ว regex เดิมจับต่อได้ทันที ไม่ต้องเพิ่ม field/endpoint
 - **MISP auth key เป็น read-only** — workflow แค่ **อ่าน** (restSearch) ไม่เขียนกลับ · ค่า key ใส่ใน header `Authorization` **ดิบ ๆ ไม่ต้องเติม `Bearer`** (ต่างจาก API ทั่วไป)
-- **ตัวกรอง `tags` = ★★★ AD-specific 51 technique** จาก `ad-attack-surface-attack-v19.md` (section "Technique ที่มีเฉพาะใน AD") ยุบเป็น **31 wildcard** (`%T1558%` ครอบ Golden/Silver/Kerberoast/AS-REP ฯลฯ) · `%` = SQL-LIKE wildcard ของ MISP tag search จับ galaxy tag เช่น `misp-galaxy:mitre-attack-pattern="Kerberoasting - T1558.003"` · แก้/เพิ่มได้ที่ node *Fetch MISP Events* → Body JSON → `tags` (เติม ★★ ได้ถ้าอยากกว้างขึ้น แต่จะเริ่มจับ event Windows ทั่วไปที่ไม่เกี่ยว AD ปนมา)
+- **ตัวกรอง `tags` = ★★★ AD-specific 51 technique** จาก `docs/reference/ad-attack-surface-attack-v19.md` (section "Technique ที่มีเฉพาะใน AD") ยุบเป็น **31 wildcard** (`%T1558%` ครอบ Golden/Silver/Kerberoast/AS-REP ฯลฯ) · `%` = SQL-LIKE wildcard ของ MISP tag search จับ galaxy tag เช่น `misp-galaxy:mitre-attack-pattern="Kerberoasting - T1558.003"` · แก้/เพิ่มได้ที่ node *Fetch MISP Events* → Body JSON → `tags` (เติม ★★ ได้ถ้าอยากกว้างขึ้น แต่จะเริ่มจับ event Windows ทั่วไปที่ไม่เกี่ยว AD ปนมา)
 
 ### (ค) จุดที่ยังเปราะ / ต้องตัดสินใจ (ยังไม่แก้)
 
