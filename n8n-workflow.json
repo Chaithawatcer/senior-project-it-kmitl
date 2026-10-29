@@ -110,7 +110,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ phase: $json.phase, technique_ids: $('Ingest Alert').first().json.case.mitre_techniques, query: `${$('Ingest Alert').first().json.case.threat_name} ${$json.phase} incident response procedure ${$('Ingest Alert').first().json.case.mitre_techniques.join(' ')}`, top_k: 5 }) }}",
+        "jsonBody": "={{ JSON.stringify({ phase: $json.phase, technique_ids: $('Ingest Alert').first().json.case.mitre_techniques, query: `${$('Ingest Alert').first().json.case.threat_name} ${$json.phase} incident response procedure ${$('Ingest Alert').first().json.case.mitre_techniques.join(' ')}`, top_k: 5, stances: [\"reactive\", \"both\"] }) }}",
         "options": {}
       },
       "id": "e4e8c27c-d5fa-4f48-97a8-66bff274d73a",
@@ -142,7 +142,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// ประกอบ prompt จาก 3 แหล่ง: fill_instruction + alert context + RAG chunks\nconst job = $('Ingest Alert').first().json.case;\nconst sec = $('Split Out Sections').item.json;\nconst rag = $json;\n\nconst chunks = (rag.chunks ?? []).map((c, i) => `[${i + 1}] (${c.source_doc})\\n${c.text}`).join('\\n---\\n');\nconst missing = rag.missing_techniques ?? [];\n\n// ใส่เฉพาะ field ที่มีค่า — alert ที่ไม่ใช่ logon (เช่น Sysmon 10) ไม่มี source IP/logon type\n// เดิมพิมพ์ \"Source IP: null\" และ \"(logon type null)\" เข้า prompt (เล่ม 1 ปัญหาข้อ 8)\nconst has = (v) => v !== undefined && v !== null && String(v).trim() !== '' && !['none', 'null', 'undefined'].includes(String(v).trim().toLowerCase());\nconst a = job.alert ?? {};\nconst alertContext = [\n  ['Threat', job.threat_name],\n  ['Techniques', (job.mitre_techniques ?? []).join(', ')],\n  ['Host', a.host],\n  ['Target user', a.target_user],\n  ['Source IP', a.source_ip],\n  ['Windows Event ID', has(a.event_id) ? (has(a.logon_type) ? `${a.event_id} (logon type ${a.logon_type})` : a.event_id) : null],\n  ['Log source', has(a.event_id) ? null : a.log_source],\n  ['Wazuh rule', [a.rule_id, a.rule_description].filter(has).join(' — ')],\n].filter(([, v]) => has(v)).map(([k, v]) => `${k}: ${v}`).join('\\n');\n\nconst missingBlock = missing.length\n  ? `\\n⚠️ ไม่มีข้อมูลใน knowledge base รองรับ technique: ${missing.join(', ')}\\nให้แปะธง ⚠️ ในแถวที่เกี่ยวข้อง และห้ามแต่งขั้นตอนขึ้นเอง`\n  : '';\n// KB มีแค่เนื้อหาของ technique แม่ (เช่นขอ T1078.002 ได้ chunk T1078) — บอก LLM ให้ใช้เฉพาะส่วนที่ใช้กับ sub-technique ได้\nconst partial = (rag.partial_techniques ?? []).filter(t => !missing.includes(t));\nconst partialBlock = partial.length\n  ? `\\nℹ️ KB ไม่มีเนื้อหาเจาะจงของ ${partial.join(', ')} chunk ด้านบนเป็นแนวทางของ technique แม่ ให้เขียนเฉพาะมาตรการที่ใช้กับ ${partial.join(', ')} ได้จริง`\n  : '';\n\nconst prompt = `คุณเป็น SOC analyst ที่เขียน Incident Response Playbook\n\n${sec.fill_instruction}\n\n--- ALERT CONTEXT ---\n${alertContext}\n\n--- KNOWLEDGE BASE (ใช้เฉพาะข้อมูลด้านล่างนี้เท่านั้น ห้ามเพิ่มจากความรู้ตัวเอง) ---\n${chunks || '(ไม่พบข้อมูลรองรับ)'}\n${missingBlock}${partialBlock}\n\nเขียนที่ระดับแนวทาง/วิธีการ (procedure) ไม่ต้องลงลึกคำสั่งเฉพาะ OS หรือ Event ID เจาะจง ถ้าหลาย OS มีแนวคิดเดียวกันให้ยุบรวมเป็นขั้นตอนเดียว (เช่น บล็อก source IP ที่ firewall แทนการแยก netsh/iptables) จะยกคำสั่งเป็นตัวอย่างสั้นๆ ได้ แต่ห้ามให้คำสั่งเป็นแกนหลักของขั้นตอน\n1 แถว = 1 มาตรการ ห้ามมีสองแถวที่พูดถึงมาตรการเดียวกัน ถ้า KB หลายชิ้นพูดถึงเรื่องเดียวกันให้รวมเป็นแถวเดียว\nชื่อขั้นตอนต้องบอกสิ่งที่ทำจริงในแถวนั้น ห้ามคัดลอกข้อความจากคำสั่งด้านบนมาเป็นชื่อขั้นตอน\n\nตอบเป็นตาราง Markdown เท่านั้น ไม่ต้องมีคำนำหรือคำสรุป`;\n\nreturn { json: { phase: sec.phase, heading: sec.heading, prompt } };\n"
+        "jsCode": "// ประกอบ prompt จาก 3 แหล่ง: fill_instruction + alert context + RAG chunks\nconst job = $('Ingest Alert').first().json.case;\nconst sec = $('Split Out Sections').item.json;\nconst rag = $json;\n\n// chunk ที่ KB ติดป้าย {early} (early_action) = งานที่ทีมอนุมัติให้ทำในเฟสนี้แม้ปกติอยู่เฟสอื่น — ป้ายต้องตรงกับ EARLY_LABEL ใน api.py\nconst EARLY_LABEL = '[ข้อยกเว้นเฟสที่อนุมัติ]';\nconst chunks = (rag.chunks ?? []).map((c, i) => `[${i + 1}] (${c.source_doc})${c.early_action ? ` ${EARLY_LABEL}` : ''}\\n${c.text}`).join('\\n---\\n');\nconst missing = rag.missing_techniques ?? [];\n\n// ใส่เฉพาะ field ที่มีค่า — alert ที่ไม่ใช่ logon (เช่น Sysmon 10) ไม่มี source IP/logon type\n// เดิมพิมพ์ \"Source IP: null\" และ \"(logon type null)\" เข้า prompt (เล่ม 1 ปัญหาข้อ 8)\nconst has = (v) => v !== undefined && v !== null && String(v).trim() !== '' && !['none', 'null', 'undefined'].includes(String(v).trim().toLowerCase());\nconst a = job.alert ?? {};\nconst alertContext = [\n  ['Threat', job.threat_name],\n  ['Techniques', (job.mitre_techniques ?? []).join(', ')],\n  ['Host', a.host],\n  ['Host role', a.host_role === 'domain_controller' ? 'Domain Controller' : null],\n  ['Target user', a.target_user],\n  ['Source IP', a.source_ip],\n  ['Windows Event ID', has(a.event_id) ? (has(a.logon_type) ? `${a.event_id} (logon type ${a.logon_type})` : a.event_id) : null],\n  ['Log source', has(a.event_id) ? null : a.log_source],\n  ['Wazuh rule', [a.rule_id, a.rule_description].filter(has).join(' — ')],\n  // log ดิบบอก process/สิทธิ์ที่ใช้ (เช่น rundll32 เปิด lsass ด้วย 0x1010) — LLM ใช้เขียนแถวตรวจ process ต้นเหตุให้ตรงเหตุจริง\n  ['Raw log', has(a.full_log) ? String(a.full_log).slice(0, 500) : null],\n].filter(([, v]) => has(v)).map(([k, v]) => `${k}: ${v}`).join('\\n');\n\n// เครื่องที่เกิดเหตุเป็น DC — กฎเฉพาะที่ KB ทั่วไปไม่ได้แยกกรณี (เดิม LLM แนะนำ Credential Guard บน DC, isolate DC\n// โดยไม่บอกผลต่อการยืนยันตัวตน และคืน DC ด้วย offline scan — ทั้ง Gemini และ gpt-6-luna)\n// บล็อกนี้ส่งเข้าทุกเฟส จึงต้องบอกเฟสของแต่ละข้อ — เดิม \"promote DC ใหม่\" ถูกเขียนซ้ำทั้ง Containment/Eradication/Recovery\nconst dcBlock = a.host_role === 'domain_controller'\n  ? `\\n--- ข้อกำหนดเมื่อเครื่องที่เกิดเหตุเป็น Domain Controller ---\n- ห้ามแนะนำ Credential Guard บน DC (Microsoft ไม่แนะนำบน DC) ให้ใช้ RunAsPPL (LSA Protection) แทน\n- การแยก DC ออกจากเครือข่าย (เขียนใน Containment เท่านั้น) ต้องระบุผลกระทบต่อการยืนยันตัวตนของโดเมน และต้องยืนยันก่อนว่ามี DC ตัวอื่นรับงานแทนได้\n- การคืน DC ที่ถูกเจาะ (เขียนใน Recovery เท่านั้น) ให้ promote DC ใหม่จาก media สะอาดแล้ว demote DC เดิม ไม่ใช่แค่สแกนแล้วคืนเข้าเครือข่าย\n- การลด cached logon ไม่เกี่ยวกับ DC ห้ามใส่เป็นมาตรการของเครื่องนี้\\n`\n  : '';\n\nconst missingBlock = missing.length\n  ? `\\n⚠️ ไม่มีข้อมูลใน knowledge base รองรับ technique: ${missing.join(', ')}\\nให้แปะธง ⚠️ ในแถวที่เกี่ยวข้อง และห้ามแต่งขั้นตอนขึ้นเอง`\n  : '';\n// KB มีแค่เนื้อหาของ technique แม่ (เช่นขอ T1078.002 ได้ chunk T1078) — บอก LLM ให้ใช้เฉพาะส่วนที่ใช้กับ sub-technique ได้\nconst partial = (rag.partial_techniques ?? []).filter(t => !missing.includes(t));\nconst partialBlock = partial.length\n  ? `\\nℹ️ KB ไม่มีเนื้อหาเจาะจงของ ${partial.join(', ')} chunk ด้านบนเป็นแนวทางของ technique แม่ ให้เขียนเฉพาะมาตรการที่ใช้กับ ${partial.join(', ')} ได้จริง`\n  : '';\n\n// chunk {early} ต้องกลายเป็นแถวของเฟสนี้ — ป้ายบน chunk อย่างเดียว LLM ยังเลือกทิ้งได้เพราะขัดกับ \"ห้าม reset ใน Containment\"\n// (regression T1558.003: chunk มาครบแต่รอบหนึ่งไม่มีแถว reset ด่วน — KB_LONGTERM_PLAN.md W8) จึงบอกเป็นรายการที่ต้องมี\nconst earlyIdx = (rag.chunks ?? []).map((c, i) => c.early_action ? i + 1 : null).filter(i => i !== null);\nconst earlyBlock = earlyIdx.length\n  ? `\\n✅ ต้องมีแถวของข้อยกเว้นที่อนุมัติจาก chunk ${earlyIdx.map(i => `[${i}]`).join(', ')} อย่างน้อย 1 แถว (รวม chunk ที่พูดเรื่องเดียวกันเป็นแถวเดียว) เขียนเงื่อนไขว่าทำกับบัญชี/ระบบใดตาม chunk และใส่เหตุผลสั้นๆ ในชื่อขั้นตอน — ข้อห้ามของเฟสนี้ไม่ใช้กับแถวนี้`\n  : '';\n\n// ขั้นตอนของเฟสก่อนหน้า — Loop Over Phases รันทีละเฟส รอบที่ k ของ node นี้เห็นผล Extract Section รอบ 0..k-1\n// ส่งแค่ชื่อขั้นตอน (คอลัมน์แรกของตาราง) ไม่ส่งเนื้อหาเต็ม: ประหยัด token และไม่ส่งต่อรายละเอียดที่อาจผิดของเฟสก่อน\n// เดิมแต่ละเฟส generate แยกกันจึงไม่รู้ว่าเฟสก่อนเขียนอะไรไปแล้ว (แยก DC01 ซ้ำใน Recovery ของ T1003.001/.003)\nconst prevSections = [];\nfor (let r = 0; r < $runIndex; r++) {\n  try { prevSections.push(...$('Extract Section').all(0, r).map(i => i.json)); } catch (e) { /* ไม่มีรอบนั้น */ }\n}\nconst stepNames = (md) => (md ?? '').split('\\n').map(l => l.trim()).filter(l => l.startsWith('|'))\n  .map(l => (l.split('|')[1] ?? '').trim()).filter(s => s && !/^:?-{3,}/.test(s)).slice(1);\nconst prevList = prevSections.map(s => {\n  const names = stepNames(s.content);\n  return names.length ? `${s.heading}\\n${names.map(n => `- ${n}`).join('\\n')}` : '';\n}).filter(Boolean).join('\\n');\nconst prevBlock = prevList\n  ? `\\n--- ขั้นตอนที่เขียนแล้วในเฟสก่อนหน้า ---\\n${prevList}\\nงานในรายการนี้ทำไปแล้ว ห้ามสั่งทำซ้ำ ถ้าเฟสนี้ต่อจากงานใดให้อ้างถึงได้ (เช่น \"ต่อจากที่แยกเครื่องใน Phase 3\") หรือเขียนเป็นการยืนยันผล — งานที่ชื่อคล้ายแต่จุดประสงค์ต่าง (หยุดชั่วคราว vs ปิดถาวร) เขียนได้ แต่ชื่อขั้นตอนต้องบอกความต่าง\\n`\n  : '';\n\nconst prompt = `คุณเป็น SOC analyst ที่เขียน Incident Response Playbook\n\n${sec.fill_instruction}\n${sec.phase_rules ? `\n${sec.phase_rules}\n` : ''}\n--- ALERT CONTEXT ---\n${alertContext}\n${dcBlock}\n--- KNOWLEDGE BASE (ใช้เฉพาะข้อมูลด้านล่างนี้เท่านั้น ห้ามเพิ่มจากความรู้ตัวเอง) ---\n${chunks || '(ไม่พบข้อมูลรองรับ)'}\n${missingBlock}${partialBlock}${earlyBlock}\n${prevBlock}\nเขียนที่ระดับแนวทาง/วิธีการ (procedure) ไม่ต้องลงลึกคำสั่งเฉพาะ OS (ระบุ Event ID/แหล่ง log ได้เมื่อเป็นสิ่งที่ต้องใช้ตรวจหรือยืนยันผล) ถ้าหลาย OS มีแนวคิดเดียวกันให้ยุบรวมเป็นขั้นตอนเดียว (เช่น บล็อก source IP ที่ firewall แทนการแยก netsh/iptables) จะยกคำสั่งเป็นตัวอย่างสั้นๆ ได้ แต่ห้ามให้คำสั่งเป็นแกนหลักของขั้นตอน\n1 แถว = 1 มาตรการ ห้ามมีสองแถวที่พูดถึงมาตรการเดียวกัน ถ้า KB หลายชิ้นพูดถึงเรื่องเดียวกันให้รวมเป็นแถวเดียว\nชื่อขั้นตอนต้องบอกสิ่งที่ทำจริงในแถวนั้น ห้ามคัดลอกข้อความจากคำสั่งด้านบนมาเป็นชื่อขั้นตอน\n\nตอบเป็นตาราง Markdown เท่านั้น ไม่ต้องมีคำนำหรือคำสรุป`;\n\nreturn { json: { phase: sec.phase, heading: sec.heading, prompt } };\n"
       },
       "id": "2c1519d9-0a24-4995-9f92-183679ebb572",
       "name": "Build Prompt",
@@ -156,7 +156,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -168,7 +168,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: $json.prompt }] }], generationConfig: { temperature: 0.2, maxOutputTokens: 4096 } }) }}",
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: $json.prompt }] }], generationConfig: { temperature: 0.2, maxOutputTokens: 16000 } }) }}",
         "options": {}
       },
       "id": "68154b1b-f13e-41a9-a486-6c283128f50c",
@@ -180,13 +180,13 @@
         -272
       ],
       "retryOnFail": true,
-      "maxTries": 3,
+      "maxTries": 5,
       "waitBetweenTries": 5000
     },
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "const text = $json.candidates?.[0]?.content?.parts?.[0]?.text ?? '';\nconst meta = $('Build Prompt').item.json;\n\nreturn {\n  json: {\n    phase: meta.phase,\n    heading: meta.heading,\n    content: text.trim()\n  }\n};"
+        "jsCode": "// thinking model อาจคืนหลาย part — รวมเฉพาะ part ที่เป็นคำตอบ (ไม่ใช่ thought)\nconst text = ($json.candidates?.[0]?.content?.parts ?? []).filter(p => !p.thought).map(p => p.text ?? '').join('');\nconst meta = $('Build Prompt').item.json;\n// เก็บ coverage ของเฟสนี้ไว้กับ section — หลัง Loop Over Phases จบ $('Retrieve Chunks').all() เหลือแค่รอบสุดท้าย\nconst rag = $('Retrieve Chunks').item.json;\n\nreturn {\n  json: {\n    phase: meta.phase,\n    heading: meta.heading,\n    content: text.trim(),\n    missing_techniques: rag.missing_techniques ?? [],\n    partial_techniques: rag.partial_techniques ?? [],\n    fallback_used: rag.fallback_used === true\n  }\n};"
       },
       "id": "566a7e98-0af5-4612-8a0f-e96bab222fef",
       "name": "Extract Section",
@@ -199,7 +199,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// ยุบ 3 items กลับเป็น 1 ก้อน\nconst job = $('Ingest Alert').first().json.case;\nconst ncsc = $('Assess Severity').first().json;\nconst cti = $('CTI Enrichment').first().json;\nconst sections = $input.all().map(i => i.json);\n\n// รวม missing_techniques จากทุก phase\nconst allRag = $('Retrieve Chunks').all().map(i => i.json);\nconst missing = [...new Set(allRag.flatMap(r => r.missing_techniques ?? []))];\n// technique ที่บาง phase มีแค่ chunk ระดับ technique แม่ — /playbooks/assemble ขึ้นธง \"ครอบคลุมบางส่วน\"\nconst partial = [...new Set(allRag.flatMap(r => r.partial_techniques ?? []))].filter(t => !missing.includes(t));\n// ผลราย phase — /playbooks/assemble ใช้ระบุว่า technique ขาด/ครอบคลุมบางส่วนที่ phase ไหน\nconst coverage = allRag.map(r => ({ phase: r.phase, missing_techniques: r.missing_techniques ?? [], partial_techniques: r.partial_techniques ?? [] }));\nconst fallbackUsed = allRag.some(r => r.fallback_used === true);\n\nreturn [{\n  json: {\n    case_id: job.case_id,\n    threat_name: job.threat_name,\n    technique_ids: job.mitre_techniques,\n    severity: job.severity,\n    alert: job.alert,\n    sections,\n    missing_techniques: missing,\n    partial_techniques: partial,\n    coverage,\n    fallback_used: fallbackUsed,\n    cti: {\n      ip: cti.ip,\n      cti_verdict: cti.cti_verdict,\n      reason: cti.reason,\n      virustotal: cti.virustotal,\n      abuseipdb: cti.abuseipdb\n    },\n    ncsc: {\n      ncsc_category: ncsc.ncsc_category,\n      category_name: ncsc.category_name,\n      rationale: ncsc.rationale,\n      escalation_owner: ncsc.escalation_owner,\n      escalation_tier: ncsc.escalation_tier,\n      sla_minutes: ncsc.sla_minutes\n    }\n  }\n}];"
+        "jsCode": "// ยุบ 5 sections (output done ของ Loop Over Phases) กลับเป็น 1 ก้อน\nconst job = $('Ingest Alert').first().json.case;\nconst ncsc = $('Assess Severity').first().json;\nconst cti = $('CTI Enrichment').first().json;\nconst items = $input.all().map(i => i.json);\nconst sections = items.map(s => ({ phase: s.phase, heading: s.heading, content: s.content }));\n\n// รวม missing_techniques จากทุก phase (Extract Section แนบ coverage ของแต่ละเฟสมาแล้ว)\nconst allRag = items;\nconst missing = [...new Set(allRag.flatMap(r => r.missing_techniques ?? []))];\n// technique ที่บาง phase มีแค่ chunk ระดับ technique แม่ — /playbooks/assemble ขึ้นธง \"ครอบคลุมบางส่วน\"\nconst partial = [...new Set(allRag.flatMap(r => r.partial_techniques ?? []))].filter(t => !missing.includes(t));\n// ผลราย phase — /playbooks/assemble ใช้ระบุว่า technique ขาด/ครอบคลุมบางส่วนที่ phase ไหน\nconst coverage = allRag.map(r => ({ phase: r.phase, missing_techniques: r.missing_techniques ?? [], partial_techniques: r.partial_techniques ?? [] }));\nconst fallbackUsed = allRag.some(r => r.fallback_used === true);\n\nreturn [{\n  json: {\n    case_id: job.case_id,\n    threat_name: job.threat_name,\n    technique_ids: job.mitre_techniques,\n    severity: job.severity,\n    alert: job.alert,\n    sections,\n    missing_techniques: missing,\n    partial_techniques: partial,\n    coverage,\n    fallback_used: fallbackUsed,\n    cti: {\n      ip: cti.ip,\n      cti_verdict: cti.cti_verdict,\n      reason: cti.reason,\n      virustotal: cti.virustotal,\n      abuseipdb: cti.abuseipdb\n    },\n    ncsc: {\n      ncsc_category: ncsc.ncsc_category,\n      category_name: ncsc.category_name,\n      rationale: ncsc.rationale,\n      escalation_owner: ncsc.escalation_owner,\n      escalation_tier: ncsc.escalation_tier,\n      sla_minutes: ncsc.sla_minutes\n    }\n  }\n}];"
       },
       "id": "d92bd53f-1405-43fd-b934-54d8aad71bb5",
       "name": "Aggregate Sections",
@@ -272,7 +272,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Export playbook markdown -> ไฟล์ .md (binary) สำหรับดาวน์โหลด/เขียนลงดิสก์/แนบส่งต่อ\nconst agg = $('Aggregate Sections').first().json;\nconst markdown = $('Assemble Playbook').first().json.markdown ?? '';\n\n// front-matter metadata สรุปหัวเคส\nconst now = new Date().toISOString();\nconst frontMatter = [\n  '---',\n  `case_id: ${agg.case_id}`,\n  `threat_name: ${agg.threat_name}`,\n  `severity: ${agg.severity}`,\n  `technique_ids: [${(agg.technique_ids ?? []).join(', ')}]`,\n  `ncsc_category: ${agg.ncsc?.ncsc_category ?? '-'}`,\n  `escalation_tier: ${agg.ncsc?.escalation_tier ?? '-'}`,\n  `generated_at: ${now}`,\n  '---',\n  ''\n].join('\n');\n\nconst doc = `${frontMatter}\n# Incident Response Playbook — ${agg.threat_name}\n\n${markdown}\n`;\n\n// ตั้งชื่อไฟล์: <case_id>-<threat>.md (sanitize อักขระต้องห้าม)\nconst safe = (s) => String(s ?? '').replace(/[^\\w.-]+/g, '_').replace(/^_+|_+$/g, '');\nconst fileName = `${safe(agg.case_id)}-${safe(agg.threat_name)}.md` || 'playbook.md';\n\nconst binary = await this.helpers.prepareBinaryData(\n  Buffer.from(doc, 'utf-8'),\n  fileName,\n  'text/markdown'\n);\n\nreturn [{\n  json: { case_id: agg.case_id, threat_name: agg.threat_name, fileName, bytes: binary.fileSize },\n  binary: { data: binary }\n}];"
+        "jsCode": "// Export playbook markdown -> ไฟล์ .md (binary) สำหรับดาวน์โหลด/เขียนลงดิสก์/แนบส่งต่อ\nconst agg = $('Aggregate Sections').first().json;\nconst markdown = $('Assemble Playbook').first().json.markdown ?? '';\n\n// front-matter metadata สรุปหัวเคส\nconst now = new Date().toISOString();\nconst frontMatter = [\n  '---',\n  `case_id: ${agg.case_id}`,\n  `threat_name: ${agg.threat_name}`,\n  `severity: ${agg.severity}`,\n  `technique_ids: [${(agg.technique_ids ?? []).join(', ')}]`,\n  `ncsc_category: ${agg.ncsc?.ncsc_category ?? '-'}`,\n  `escalation_tier: ${agg.ncsc?.escalation_tier ?? '-'}`,\n  `generated_at: ${now}`,\n  '---',\n  ''\n].join('\\n');\n\nconst doc = `${frontMatter}\n# Incident Response Playbook — ${agg.threat_name}\n\n${markdown}\n`;\n\n// ตั้งชื่อไฟล์: <case_id>-<threat>.md (sanitize อักขระต้องห้าม)\nconst safe = (s) => String(s ?? '').replace(/[^\\w.-]+/g, '_').replace(/^_+|_+$/g, '');\nconst fileName = `${safe(agg.case_id)}-${safe(agg.threat_name)}.md` || 'playbook.md';\n\nconst binary = await this.helpers.prepareBinaryData(\n  Buffer.from(doc, 'utf-8'),\n  fileName,\n  'text/markdown'\n);\n\nreturn [{\n  json: { case_id: agg.case_id, threat_name: agg.threat_name, fileName, bytes: binary.fileSize },\n  binary: { data: binary }\n}];"
       },
       "id": "e7f1a2b3-4c5d-6e7f-8a9b-0c1d2e3f4a5b",
       "name": "Export Markdown",
@@ -342,6 +342,20 @@
       "retryOnFail": true,
       "maxTries": 3,
       "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      },
+      "id": "a0000000-0000-4000-8000-000000000031",
+      "name": "Loop Over Phases",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        3216,
+        -448
+      ]
     }
   ],
   "pinData": {},
@@ -394,7 +408,7 @@
       "main": [
         [
           {
-            "node": "Retrieve Chunks",
+            "node": "Loop Over Phases",
             "type": "main",
             "index": 0
           }
@@ -449,7 +463,7 @@
       "main": [
         [
           {
-            "node": "Aggregate Sections",
+            "node": "Loop Over Phases",
             "type": "main",
             "index": 0
           }
@@ -505,6 +519,24 @@
         [
           {
             "node": "Export Markdown",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Phases": {
+      "main": [
+        [
+          {
+            "node": "Aggregate Sections",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Retrieve Chunks",
             "type": "main",
             "index": 0
           }

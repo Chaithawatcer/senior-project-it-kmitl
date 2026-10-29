@@ -5,8 +5,8 @@
 """
 
 import os
-import json
 import re
+import sys
 import chromadb
 from pathlib import Path
 from rich.console import Console
@@ -14,11 +14,17 @@ from rich.table import Table
 from rich.progress import track
 
 from embedding import MAX_TOKENS, MODEL_NAME, QueryEmbeddingFunction, embed_passages, passage_token_count
+# กฎโครงสร้าง KB, regex ของหัวข้อ Sub และ parser frontmatter อยู่ที่ kb_lint.py ที่เดียว
+from kb_coverage import coverage
+from kb_coverage import format_report as format_coverage
+from kb_lint import (
+    DEFAULT_STANCE, MITRE_TECH_RE, PLAYBOOKS_DIR, SUB_EARLY_RE, SUB_STANCE_RE, SUB_TECH_TAG_RE, TACTIC_DIR_RE,
+    format_report, lint_kb, parse_frontmatter, phase_key,
+)
 
 console = Console()
 
 # --- Config ---
-PLAYBOOKS_DIR = Path(__file__).parent / "playbooks"
 CHROMA_DIR = str(Path(__file__).parent / "chroma_db")
 COLLECTION_NAME = "omnissiah_procedures"
 
@@ -26,38 +32,14 @@ COLLECTION_NAME = "omnissiah_procedures"
 # collection ผูก QueryEmbeddingFunction (ฝั่ง query) ส่วนเอกสาร embed เองด้วย embed_passages() ตอน add
 EMBEDDING_FN = QueryEmbeddingFunction()
 
-# regex สำหรับแท็กเทคนิคระดับ Sub: จับ [...] ที่ท้ายหัวข้อ + ดึง T-code รูปแบบ MITRE
-SUB_TECH_TAG_RE = re.compile(r"\[([^\]]*)\]\s*$")
-MITRE_TECH_RE = re.compile(r"T\d{4}(?:\.\d{3})?")
 
-# stance ของ chunk — แยกเนื้อหาที่ "ต้องมีเหตุเกิดก่อน" (isolate, reset krbtgt หลังรั่ว, ล้างบัญชีที่ถูกยึด)
-# ออกจากมาตรการที่ทำล่วงหน้าได้ เพื่อให้ pipeline เชิงรุกไม่ดึงขั้นตอนตอบสนองเหตุไปเขียนในแผนป้องกัน
-#   reactive  = ใช้ได้เฉพาะเชิงรับ   proactive = เชิงป้องกันล้วน   both = ใช้ได้ทั้งสองฝั่ง
-# ระบุราย Sub ด้วยป้ายท้ายหัวข้อ (หลังแท็กเทคนิค): "### Sub: domain_db_containment [T1003.003] {reactive}"
-# ไม่มีป้าย → ค่า default ตาม doc_type ใน DEFAULT_STANCE
-SUB_STANCE_RE = re.compile(r"\{(reactive|proactive|both)\}\s*$")
-DEFAULT_STANCE = {"playbook": "reactive", "mitre": "proactive", "defense": "both"}
-
-
-def parse_frontmatter(text: str) -> tuple[dict, str]:
-    """แยก YAML frontmatter และ body ออกจากไฟล์ markdown"""
-    if not text.startswith("---"):
-        return {}, text
-    end = text.find("---", 3)
-    if end == -1:
-        return {}, text
-    fm_text = text[3:end].strip()
-    body = text[end + 3:].strip()
-    meta = {}
-    for line in fm_text.splitlines():
-        if ":" in line:
-            key, _, val = line.partition(":")
-            val = val.strip().strip('"')
-            # parse list values like ["T1486", "T1190"]
-            if val.startswith("["):
-                val = json.loads(val)
-            meta[key.strip()] = val
-    return meta, body
+def tactic_of(filepath: Path) -> tuple[str, str]:
+    """คืน (tactic_id, tactic_name) จากโฟลเดอร์ที่ไฟล์อยู่ — ไม่อยู่ในโฟลเดอร์ tactic คืน ("", "")"""
+    for part in filepath.relative_to(PLAYBOOKS_DIR).parts[:-1]:
+        m = TACTIC_DIR_RE.match(part)
+        if m:
+            return m.group(1), m.group(2)
+    return "", ""
 
 
 def chunk_playbook(filepath: Path) -> list[dict]:
@@ -81,6 +63,7 @@ def chunk_playbook(filepath: Path) -> list[dict]:
     # doc_type: playbook (default, threat playbook ที่ทีมเขียน) | defense (เอกสารรายเทคนิค) | mitre (MITRE Mitigations ทางการ)
     # ตาม KB 3 ส่วนใน ARCHITECTURE.md §4.1 / proposal ขอบเขต §3.2
     doc_type = meta.get("doc_type", "playbook")
+    tactic_id, tactic_name = tactic_of(filepath)
 
     # Normalize technique_ids เป็น list เสมอ
     if isinstance(technique_ids, str):
@@ -91,6 +74,7 @@ def chunk_playbook(filepath: Path) -> list[dict]:
     current_sub = None
     current_sub_techs = None  # แท็กเทคนิคระดับ Sub (None = ใช้ของทั้งเล่มแทน)
     current_stance = None  # ป้าย stance ระดับ Sub (None = DEFAULT_STANCE ตาม doc_type)
+    current_early = False  # ป้าย {early} = ข้อยกเว้นเฟสที่อนุมัติ (kb_lint.py SUB_EARLY_RE)
     buffer = []
 
     def flush_chunk():
@@ -117,7 +101,10 @@ def chunk_playbook(filepath: Path) -> list[dict]:
                         "severity": severity,
                         "source_doc": source_doc,
                         "doc_type": doc_type,
+                        "tactic_id": tactic_id,
+                        "tactic_name": tactic_name,
                         "stance": current_stance or DEFAULT_STANCE.get(doc_type, "both"),
+                        "early_action": current_early,
                         "chunk_type": f"{current_phase}_{current_sub}",
                     }
                 })
@@ -127,7 +114,7 @@ def chunk_playbook(filepath: Path) -> list[dict]:
         phase_match = re.match(r"^## Phase:\s*(.+)", line.strip())
         if phase_match:
             flush_chunk()
-            current_phase = phase_match.group(1).strip().lower().replace(" ", "_")
+            current_phase = phase_key(phase_match.group(1))
             current_sub = None
             current_sub_techs = None
             current_stance = None
@@ -139,6 +126,8 @@ def chunk_playbook(filepath: Path) -> list[dict]:
         if sub_match:
             flush_chunk()
             raw_sub = sub_match.group(1).strip()
+            current_early = bool(SUB_EARLY_RE.search(raw_sub))
+            raw_sub = SUB_EARLY_RE.sub("", raw_sub).strip()  # ป้าย {early} อยู่ท้ายสุด ตัดก่อนป้าย stance
             stance_tag = SUB_STANCE_RE.search(raw_sub)
             current_stance = stance_tag.group(1) if stance_tag else None
             raw_sub = SUB_STANCE_RE.sub("", raw_sub).strip()  # ตัดป้าย stance ก่อน แท็กเทคนิคจะได้อยู่ท้ายหัวข้อ
@@ -147,13 +136,6 @@ def chunk_playbook(filepath: Path) -> list[dict]:
                 sub_techs = MITRE_TECH_RE.findall(tag.group(1))
                 current_sub_techs = sub_techs if sub_techs else None
                 raw_sub = SUB_TECH_TAG_RE.sub("", raw_sub).strip()  # ตัดแท็กออกจากชื่อ Sub
-                # เตือนถ้าแท็กมีเทคนิคที่ไม่ได้ประกาศไว้ใน frontmatter (กันพิมพ์ผิด)
-                unknown = [t for t in (current_sub_techs or []) if t not in technique_ids]
-                if unknown:
-                    console.print(
-                        f"[yellow]⚠ {filepath.name} / Sub '{raw_sub}': "
-                        f"แท็ก {unknown} ไม่อยู่ใน frontmatter technique_ids[/yellow]"
-                    )
             else:
                 current_sub_techs = None
             current_sub = raw_sub.lower().replace(" ", "_")
@@ -231,6 +213,14 @@ def main():
     console.print(f"🗄️  ChromaDB path: {CHROMA_DIR}")
     console.print(f"🧠 Embedding model: {MODEL_NAME}\n")
 
+    # ตรวจกฎ KB ก่อนแตะ ChromaDB — ผิดกฎแล้วหยุด collection เดิมยังใช้ได้ (KB_LONGTERM_PLAN.md W1)
+    lint_errors = lint_kb(PLAYBOOKS_DIR)
+    if lint_errors:
+        console.print(format_report(lint_errors), markup=False, highlight=False)
+        console.print(f"\n[red]❌ KB ผิดกฎ {sum(map(len, lint_errors.values()))} จุดใน {len(lint_errors)} ไฟล์ — ยกเลิก ingest (แก้แล้วรันใหม่ หรือรัน python kb_lint.py)[/red]")
+        sys.exit(1)
+    console.print("[green]✅ KB ผ่านกฎโครงสร้าง (kb_lint.py)[/green]\n")
+
     # เชื่อมต่อ ChromaDB
     client = chromadb.PersistentClient(path=CHROMA_DIR)
 
@@ -249,8 +239,8 @@ def main():
     console.print(f"[green]✅ สร้าง collection '{COLLECTION_NAME}' ใหม่[/green]\n")
 
     # อ่านและ chunk ทุก playbook — rglob เพื่อให้เก็บ subfolder ด้วย
-    # (เช่น playbooks/defense/*.md, playbooks/mitre/*.md ตาม KB 3 ส่วน)
-    all_playbook_files = sorted(PLAYBOOKS_DIR.rglob("*.md"))
+    # (playbooks/<doc_type>/<tactic>/<technique>/*.md — KB 3 ส่วน playbook/defense/mitre แยกโฟลเดอร์บนสุด)
+    all_playbook_files = sorted(f for f in PLAYBOOKS_DIR.rglob("*.md") if f.name.lower() != "readme.md")
     if not all_playbook_files:
         console.print("[red]❌ ไม่พบไฟล์ .md ใน playbooks/[/red]")
         return
@@ -309,6 +299,10 @@ def main():
         table.add_row(phase, str(count))
 
     console.print(table)
+
+    # ช่องที่ technique ไม่มี chunk เจาะจงในเฟสใด — เห็นทันทีว่าการแก้ KB รอบนี้ทำให้ช่องไหนหาย/เพิ่ม (KB_LONGTERM_PLAN.md W2)
+    console.print("\n[bold]📋 KB coverage (python kb_coverage.py --all ดูทุกแถว)[/bold]")
+    console.print(format_coverage(coverage([c["metadata"] for c in all_chunks])), markup=False, highlight=False)
 
 
 if __name__ == "__main__":

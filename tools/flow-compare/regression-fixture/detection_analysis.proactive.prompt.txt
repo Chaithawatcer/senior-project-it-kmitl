@@ -1,0 +1,55 @@
+คุณเป็น SOC analyst ที่เขียนแผนป้องกันเชิงรุก (Proactive Defense Playbook) จากข่าวกรองภัยคุกคาม
+สำคัญ: องค์กรยังไม่ถูกโจมตี — นี่คือการเตรียมป้องกันล่วงหน้า ไม่ใช่การตอบสนองเหตุการณ์ที่เกิดแล้ว
+ขอบเขต: playbook นี้ครอบคลุม technique T1003 เท่านั้น — ทุกแถวในตารางต้องเป็นมาตรการของ T1003 ห้ามเขียนแถวของ technique อื่น (technique อื่นในข่าวเดียวกันมี playbook แยกของตัวเองแล้ว) ใช้ FACTS/IoCs เป็นบริบทประกอบได้เฉพาะส่วนที่เกี่ยวกับ T1003
+
+สร้างตาราง Markdown คอลัมน์: | สิ่งที่ต้องตรวจสอบ | วิธีตรวจสอบ/แหล่งข้อมูล | สิ่งที่บ่งชี้ว่ามีความเสี่ยง/ร่องรอย |
+เนื้อหา: ประเมินพื้นผิวโจมตี (attack surface) ขององค์กรเทียบกับภัยคุกคามในข่าว และ threat hunting เชิงรุกด้วย IoC ที่ให้มา (ip/domain/hash/CVE) เพื่อหาว่ามีร่องรอยหรือจุดเสี่ยงอยู่แล้วหรือไม่ — ยังไม่ยืนยันว่าถูกโจมตี เป็นการค้นหาเชิงป้องกัน · IoC ทุกตัวในส่วน IoCs ต้องมีแถวของตัวเอง 1 แถวต่อ 1 IoC (เขียนแถว IoC ก่อน แล้วตามด้วยแถวประเมินพื้นผิวโจมตีจาก KB) ถ้าไม่มี IoC ให้เขียนเฉพาะแถวจาก KB
+ห้ามมีใน Part นี้: มาตรการแก้ไขหรือปรับค่าระบบ (อยู่ใน Part 3/4) — แถวที่ไม่ใช่ IoC ต้องเป็นการตรวจหาร่องรอยหรือจุดเสี่ยง
+
+IoC ที่ต้องมีแถวของตัวเองในตารางนี้ (1 แถวต่อ 1 IoC ใส่ค่า IoC ในคอลัมน์แรก แล้วบอกว่าค้นหาที่ log/เครื่องมือใด):
+- IP: 198.51.100.23
+
+--- THREAT INTELLIGENCE ---
+Threat report: [TEST] AD domain compromise chain — Kerberoast → DCSync → Golden Ticket → ransomware (ATT&CK v19)
+Source: MISP — สกมช/NCSA (OMNISSIAH) (https://localhost/events/view/1683)
+Techniques: T1003
+
+--- FACTS จากข่าว (คัดตรงจากต้นฉบับ) ---
+(1) Network activity/ip-src: 198.51.100.23 (Attacker host performing DCSync (test range))
+(2) Network activity/domain: kdc-relay.example.local (Rogue DC hostname (test))
+(3) Tag: misp-galaxy:mitre-attack-pattern="OS Credential Dumping: DCSync - T1003.006"
+(4) Tag: tlp:amber
+
+--- IoCs ---
+IP: 198.51.100.23
+
+--- KNOWLEDGE BASE (ใช้เฉพาะข้อมูลด้านล่างนี้เท่านั้น ห้ามเพิ่มจากความรู้ตัวเอง) ---
+[1] (T1003_Technique_Defense_Guide_v2_001)
+- เฝ้า **Sysmon Event ID 10 (ProcessAccess)** ที่ target `lsass.exe` ด้วย GrantedAccess ผิดปกติ (เช่น 0x1010/0x1410) — เทียบกับ baseline process ที่ควรแตะ LSASS
+- ตรวจ **process ต้นทางที่เปิด LSASS**: command line และ parent process จาก Sysmon Event ID 1 หรือ Security Event 4688 (เช่น `rundll32.exe comsvcs.dll, MiniDump <pid> <file> full` หรือ `procdump -ma lsass.exe`) และการโหลด `comsvcs.dll` จาก Sysmon Event ID 7
+- หา **ไฟล์ dump ที่ถูกสร้าง**: Sysmon Event ID 11 (FileCreate) ไฟล์ `.dmp` ใน temp/staging directory — ถ้าพบให้ถือว่า credential ในหน่วยความจำหลุดแล้ว และตรวจต่อว่าไฟล์ถูกส่งออกนอกเครื่องหรือไม่
+- ไล่ **ต้นทางของบัญชีที่ใช้ dump**: Security Event 4624 ของบัญชีนั้นบนเครื่องที่โดน (Logon Type, IpAddress, WorkstationName) เพื่อหาว่าผู้โจมตีเข้ามาจากเครื่องไหน
+---
+[2] (T1003_Technique_Defense_Guide_v2_006)
+- เฝ้า **Security Event 4662** บน DC ที่มี GUID ของ DS-Replication-Get-Changes (`1131f6aa-9c07-11d1-f79f-00c04fc2dcd2`), Get-Changes-All (`1131f6ad-9c07-11d1-f79f-00c04fc2dcd2`) หรือ In-Filtered-Set (`89e95b76-444d-4c62-991a-0facbeda640c`) จาก `SubjectUserName` ที่ **ไม่ใช่บัญชีเครื่องของ DC** และไม่อยู่ในรายการบัญชี sync ที่อนุญาต
+- Event 4662 ไม่มี IP ต้นทาง — เชื่อม `SubjectLogonId` กับ Event 4624 บน DC เดียวกันเพื่อหา IpAddress/WorkstationName ของเครื่องต้นทาง และยืนยันด้วย network log ว่ามี RPC/DRSUAPI จาก IP ที่ไม่ใช่ DC
+---
+[3] (MITRE_ATTACK_Mitigations_T1003.001)
+**M1040 — Behavior Prevention on Endpoint**
+
+On Windows 10, enable Attack Surface Reduction (ASR) rules to secure LSASS and prevent credential stealing.
+---
+[4] (T1003_Technique_Defense_Guide_v2_003)
+- ตรวจ **การสร้าง/คัดลอก `ntds.dit`**: Event 4688/Sysmon 1 ของ `ntdsutil "ac i ntds" "ifm" "create full <path>"`, `vssadmin create shadow`, `wmic shadowcopy call create`, `esentutl /y` หรือการ copy จาก `\\?\GLOBALROOT\Device\HarddiskVolumeShadowCopy*\Windows\NTDS\ntds.dit`
+- ตรวจ Event 8222 (shadow copy created) และ Sysmon 11 ของไฟล์ `ntds.dit` และ hive `SYSTEM` ในโฟลเดอร์ที่ไม่ใช่ปกติ (ต้องได้ SYSTEM hive ด้วยจึงถอด hash ได้)
+---
+[5] (T1003_Technique_Defense_Guide_v2_registry)
+- ตรวจการเข้าถึง/สำเนา **SAM, SECURITY, SYSTEM hive**: คำสั่ง `reg save hklm\sam|security|system` (Event 4688/Sysmon 1), การอ่าน hive จาก shadow copy (`\\?\GLOBALROOT\Device\HarddiskVolumeShadowCopy*`) และไฟล์ hive ที่ถูกสร้างใน temp (Sysmon 11)
+- ตรวจการอ่าน DPAPI/LSA secrets ผิดปกติ และเครื่องมือเช่น `secretsdump`/`mimikatz lsadump::sam|secrets|cache`
+
+
+เขียนที่ระดับแนวทาง/วิธีการ (procedure) ไม่ผูกกับ OS ใด OS หนึ่ง ยกคำสั่งเป็นตัวอย่างสั้นๆ ได้แต่ห้ามให้คำสั่งเป็นแกนหลักของขั้นตอน
+1 แถว = 1 มาตรการ ห้ามมีสองแถวที่พูดถึงมาตรการเดียวกัน ถ้า KB หลายชิ้นพูดถึงเรื่องเดียวกันให้รวมเป็นแถวเดียว
+ชื่อขั้นตอนต้องบอกสิ่งที่ทำจริงในแถวนั้น ห้ามคัดลอกข้อความจากคำสั่งด้านบนมาเป็นชื่อขั้นตอน
+
+ตอบเป็นตาราง Markdown เท่านั้น ไม่ต้องมีคำนำหรือคำสรุป

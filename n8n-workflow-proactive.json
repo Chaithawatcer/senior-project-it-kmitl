@@ -290,7 +290,7 @@
     },
     {
       "parameters": {
-        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -311,7 +311,7 @@
         "method": "POST",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: $json.prompt }] }], generationConfig: { temperature: 0.2, maxOutputTokens: 4096 } }) }}"
+        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: $json.prompt }] }], generationConfig: { temperature: 0.2, maxOutputTokens: 16000 } }) }}"
       },
       "id": "a0000000-0000-4000-8000-000000000011",
       "name": "Gemini Generate",
@@ -323,11 +323,11 @@
       ],
       "retryOnFail": true,
       "maxTries": 5,
-      "waitBetweenTries": 45000
+      "waitBetweenTries": 5000
     },
     {
       "parameters": {
-        "jsCode": "const text = $json.candidates?.[0]?.content?.parts?.[0]?.text ?? '';\nconst meta = $('Build Prompt').item.json;\n\nreturn {\n  json: {\n    phase: meta.phase,\n    heading: meta.heading,\n    content: text.trim()\n  }\n};",
+        "jsCode": "// thinking model อาจคืนหลาย part — รวมเฉพาะ part ที่เป็นคำตอบ (ไม่ใช่ thought)\nconst text = ($json.candidates?.[0]?.content?.parts ?? []).filter(p => !p.thought).map(p => p.text ?? '').join('');\nconst meta = $('Build Prompt').item.json;\n\nreturn {\n  json: {\n    phase: meta.phase,\n    heading: meta.heading,\n    content: text.trim()\n  }\n};",
         "mode": "runOnceForEachItem"
       },
       "id": "a0000000-0000-4000-8000-000000000012",

@@ -24,6 +24,7 @@ from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel
 
 from embedding import QueryEmbeddingFunction
+from technique_family import technique_match
 from central_schema import (
     AlertIngestRequest,
     IntelIngestRequest,
@@ -514,9 +515,12 @@ def cti_enrich_hash(req: CtiHashEnrichRequest):
 #    (ขยายจาก 3 phase เดิมตามที่ได้รับอนุมัติเปลี่ยนขอบเขต — เดิมมีแค่ Containment/Eradication/Recovery)
 #
 # ⚠️ KB CAVEAT: field `phase` เป็น metadata key ที่ KB ใน ChromaDB ผูกไว้ (ดู /retrieve บรรทัด where_clause)
-#    ไฟล์ defense/ + mitre/ tag ครบ 5 phase แล้ว แต่ playbook เชิงรับ 3 ไฟล์ที่ root (playbooks/01-03)
-#    ยังมีแค่ containment/eradication/recovery — phase preparation/detection_analysis จึงได้ chunk จาก defense/mitre เท่านั้น
-#    (technique ที่ไม่มีใน defense/mitre → chunks ว่าง → ขึ้นธง ⚠️ missing_techniques ไม่ fabricate)
+#    ไฟล์ playbook และ defense มีครบ 5 phase แล้ว — ฝั่งเชิงรับดึงเฉพาะ chunk stance reactive/both จึงได้ playbook + defense
+#    ไม่ได้ mitre (stance ค่าเริ่มต้น proactive — ทีมตัดสินใจให้ MITRE Mitigations ใช้เฉพาะฝั่งเชิงรุก)
+#    (technique ที่ไม่มีใน playbook/defense → chunks ว่าง → ขึ้นธง ⚠️ missing_techniques ไม่ fabricate)
+# ป้ายที่ node Build Prompt ติดหน้า chunk ที่ early_action = true (ป้าย {early} ใน KB) — ต้องตรงกับข้อความใน n8n-workflow.json
+EARLY_LABEL = "[ข้อยกเว้นเฟสที่อนุมัติ]"
+
 SECTIONS = [
     {
         "phase": "preparation",
@@ -524,12 +528,16 @@ SECTIONS = [
         # เดิมสั่งระดมทีม/เปิด case log ซึ่ง KB ไม่มีเนื้อหารองรับ LLM จึงแต่งเอง 3 ใน 4 แถว และคัดลอกวลีในคำสั่งไปเป็น
         # ชื่อขั้นตอนทุกแถว (เล่ม 1 ปัญหาข้อ 4) — ปรับให้ขอสิ่งที่ chunk phase preparation มีจริง (log/telemetry,
         # สถานะมาตรการป้องกัน, สิทธิ์/บัญชี) ในมุมของการเตรียมสอบสวนเหตุนี้ ถ้าต้องการขั้นตอนเตรียมทีม IR ต้องเพิ่มใน KB ก่อน
+        # แต่ละ phase มีบรรทัด "ห้ามมีในเฟสนี้" ชี้ว่างานนั้นอยู่เฟสไหน — เดิม LLM เขียนงานสืบสวนลง Preparation,
+        # ประเมินขอบเขตลง Containment และ reset รหัสผ่านซ้ำทั้ง Containment/Eradication/Recovery เพราะแต่ละเฟส
+        # generate แยกกันและไม่รู้ขอบเขตงานของเฟสอื่น (ทั้ง Gemini และ gpt-6-luna, reports/flow-compare/out-ragfix, out-openai)
         "fill_instruction": (
             "สร้างตาราง Markdown คอลัมน์: | ขั้นตอน | การกระทำ | ผู้รับผิดชอบ |\n"
-            "เนื้อหา: สิ่งที่ต้องเตรียมหรือยืนยันให้พร้อมก่อนลงมือตอบสนองเหตุนี้ โดยดึงจาก KNOWLEDGE BASE เท่านั้น เช่น "
-            "log/telemetry ที่ต้องใช้สอบสวน, สถานะมาตรการป้องกันที่มีผลต่อขอบเขตเหตุ (เปิดใช้งานอยู่หรือไม่), "
-            "บัญชี/สิทธิ์และเครื่องมือที่ต้องใช้ และการเก็บรักษาหลักฐานก่อนแตะระบบ — ผูกแต่ละแถวกับ host/บัญชีใน ALERT CONTEXT "
-            "หัวข้อที่ KB ไม่มีให้ข้ามไป ห้ามแต่งขั้นตอนขึ้นเอง"
+            "เนื้อหา: สิ่งที่ต้อง**ยืนยันว่าพร้อม**ก่อนลงมือตอบสนองเหตุนี้ ดึงจาก KNOWLEDGE BASE เท่านั้น — การเข้าถึง "
+            "log/telemetry ที่ต้องใช้สอบสวน, เครื่องมือเก็บหลักฐาน, ผู้มีสิทธิ์ที่ต้องใช้ดำเนินการ, ระบบที่รับงานแทนได้ถ้าต้องแยกเครื่อง "
+            "และช่องทางสื่อสารระหว่างเหตุ — ผูกแต่ละแถวกับ host/บัญชีใน ALERT CONTEXT หัวข้อที่ KB ไม่มีให้ข้ามไป ห้ามแต่งขั้นตอนขึ้นเอง\n"
+            "ห้ามมีในเฟสนี้: การตรวจหรือวิเคราะห์ log ของ alert นี้ (อยู่ใน Detection & Analysis), การแก้ไขระบบ/สิทธิ์/บัญชี "
+            "และการสร้าง backup ใหม่จากเครื่องที่ถูกเจาะ (ให้ยืนยันว่ามี backup ที่ทำไว้ก่อนเหตุแทน)"
         ),
     },
     {
@@ -537,18 +545,29 @@ SECTIONS = [
         "heading": "Phase 2: Detection & Analysis",
         "fill_instruction": (
             "สร้างตาราง Markdown คอลัมน์: | สิ่งที่ต้องตรวจสอบ | แหล่งข้อมูล/log | สิ่งที่บ่งชี้ |\n"
-            "เนื้อหา: ยืนยันและวิเคราะห์เหตุการณ์ — ระบุขอบเขต (scope) และระบบ/บัญชีที่ได้รับผลกระทบ, "
-            "ตรวจ IoC และ mapping กับ MITRE ATT&CK technique ที่เกี่ยวข้อง, ประเมินความรุนแรง/ผลกระทบ "
-            "และลำดับเวลา (timeline) เพื่อกำหนดแนวทาง containment ที่เหมาะสม"
+            "เนื้อหา: ยืนยันและวิเคราะห์เหตุจาก ALERT CONTEXT — ต้องมีแถวต่อไปนี้ถ้า KB รองรับ: "
+            "(1) process ต้นเหตุ: command line และ parent process "
+            "(2) สิ่งที่ผู้โจมตีได้ไปหรือทิ้งไว้ เช่น ไฟล์ที่ถูกสร้าง "
+            "(3) ต้นทางของบัญชีที่ใช้ก่อเหตุ: ล็อกอินมาจากเครื่อง/IP ไหน "
+            "(4) ขอบเขต: เกิดที่ host เดียวหรือลามทั้งโดเมน และ lateral movement ด้วย credential ที่อาจหลุด "
+            "(5) timeline และข้อสรุปขอบเขตที่ส่งต่อให้ Containment — ระบุ Event ID/แหล่ง log ที่ใช้ตรวจ\n"
+            "ห้ามมีในเฟสนี้: การบล็อก, แยกเครื่อง, disable บัญชี หรือแก้ไขระบบใดๆ (อยู่ใน Containment)"
         ),
     },
     {
         "phase": "containment",
         "heading": "Phase 3: Containment",
         "fill_instruction": (
-            "สร้างตาราง Markdown คอลัมน์: | ขั้นตอน | คำสั่ง/การกระทำ | ความเสี่ยง | "
-            "แยกเป็น short-term containment (หยุดผลกระทบทันที) และ long-term containment "
-            "(กันไม่ให้กลับมาซ้ำระหว่างที่ยังสอบสวนไม่จบ)"
+            "สร้างตาราง Markdown คอลัมน์: | ขั้นตอน | คำสั่ง/การกระทำ | ความเสี่ยง |\n"
+            "เนื้อหา: หยุดผู้โจมตีตามขอบเขตที่ได้จาก Detection & Analysis เรียงแถวตามลำดับที่ต้องทำ: "
+            "เก็บหลักฐานก่อนแก้ไขระบบ → หยุด process ต้นเหตุ → แยกเครื่องออกจากเครือข่าย → disable บัญชีที่หลุด/บังคับ logoff/"
+            "เพิกถอน session และ ticket → ปิดช่องทางที่ผู้โจมตีใช้ต่อ แล้วตามด้วยมาตรการ long-term ที่กันไม่ให้กลับมาซ้ำระหว่างสอบสวน "
+            "(long-term ในเฟสนี้คือมาตรการ**ชั่วคราว**ระหว่างสอบสวน เช่น เฝ้าระวังเพิ่ม, จำกัดการล็อกอินชั่วคราว — "
+            "hardening/เปลี่ยนค่าระบบถาวรอยู่ใน Eradication และการสร้างเครื่องใหม่อยู่ใน Recovery) "
+            "(เขียนคำว่า short-term หรือ long-term ไว้ในชื่อขั้นตอน ไม่ต้องทำแถวหัวข้อแยก) "
+            "คอลัมน์ความเสี่ยงต้องบอกผลกระทบต่อการใช้งานจริงของขั้นตอนนั้น\n"
+            "ห้ามมีในเฟสนี้: การประเมินขอบเขตใหม่ (อยู่ใน Detection & Analysis) และการ reset/เปลี่ยนรหัสผ่านหรือ krbtgt "
+            f"(อยู่ใน Eradication) ยกเว้นที่มาจาก chunk ที่มีป้าย {EARLY_LABEL}"
         ),
     },
     {
@@ -556,7 +575,9 @@ SECTIONS = [
         "heading": "Phase 4: Eradication",
         "fill_instruction": (
             "สร้างตาราง Markdown คอลัมน์: | ขั้นตอน | รายละเอียด | เกณฑ์ยืนยันว่าสำเร็จ |\n"
-            "เนื้อหา: กำจัดต้นตอ (บัญชี/มัลแวร์/persistence ที่ผู้โจมตีสร้างไว้) และปิดช่องโหว่ที่ถูกใช้โจมตี"
+            "เนื้อหา: กำจัดต้นตอและปิดช่องทางถาวร — reset credential ตามขอบเขตที่ตัดสินไว้ (ทำที่เฟสนี้เฟสเดียว "
+            "รวม krbtgt ถ้าเป็นทั้งโดเมน), ลบเครื่องมือ/ไฟล์/persistence ที่ผู้โจมตีทิ้งไว้ และ hardening ที่ปิดวิธีที่ใช้โจมตีครั้งนี้ "
+            "— เขียนเฉพาะมาตรการที่เกี่ยวกับ technique ใน ALERT CONTEXT"
         ),
     },
     {
@@ -564,11 +585,55 @@ SECTIONS = [
         "heading": "Phase 5: Recovery",
         "fill_instruction": (
             "สร้างตาราง Markdown คอลัมน์: | ขั้นตอน | รายละเอียด | ผู้ตรวจสอบ/อนุมัติ |\n"
-            "เนื้อหา: การทำให้ระบบกลับมาใช้งานได้ตามปกติอย่างปลอดภัย การตรวจยืนยันว่าไม่มีร่องรอยหลงเหลือ "
-            "และการเฝ้าระวังหลังเหตุการณ์ก่อนปิดเคส"
+            "เนื้อหา: คืนระบบและบัญชีอย่างปลอดภัย, ตรวจยืนยันว่าสิ่งที่ทำใน Eradication สำเร็จจริง (เช่น credential ที่ reset "
+            "แล้วใช้ไม่ได้, replicate ครบ), การเฝ้าระวังหลังเหตุ และเงื่อนไขปิดเคส\n"
+            "ห้ามมีในเฟสนี้: การ reset/เปลี่ยนรหัสผ่านซ้ำ (ทำแล้วใน Eradication — ให้เขียนเป็นการยืนยันผลแทน) "
+            "และการสอบสวนหาขอบเขต/lateral movement (อยู่ใน Detection & Analysis)"
         ),
     },
 ]
+
+
+# 📌 กฎกลาง: งานแต่ละ "ประเภท" เขียนได้ที่เฟสเดียว (ใช้กับทุก technique — เนื้อหาราย technique อยู่ใน KB ไม่ใช่ที่นี่)
+#    เดิมมีแค่ข้อห้ามรายเฟสเรื่อง reset รหัสผ่าน ซึ่งได้ผล (reset อยู่ Eradication เฟสเดียวทุกเล่ม) แต่งานอื่น
+#    เช่น แยก DC01 / promote DC ใหม่ ยังซ้ำ 3 เฟสใน T1003.001/.003 (reports/flow-compare/out-T1003-00x-gpt-v2)
+#    แยกประเภทด้วย "จุดประสงค์" ไม่ใช่คำกริยา: ถอนสิทธิ์จากบัญชีที่จับได้ (หยุดตอนนี้) = Containment แต่ audit สิทธิ์
+#    ทั้งโดเมนหา backdoor (ปิดถาวร) = Eradication — ทั้งสองแถวถูกต้อง
+ACTION_PHASE_RULES = [
+    ("ยืนยันความพร้อมก่อนลงมือ (log, เครื่องมือ, ผู้มีสิทธิ์, ระบบสำรอง, backup ที่มีอยู่, ช่องทางสื่อสาร)", "preparation"),
+    ("ตรวจ/วิเคราะห์ log, หาต้นทางและที่มาของสิทธิ์, ประเมินขอบเขตและ lateral movement", "detection_analysis"),
+    ("เก็บหลักฐาน (memory, log, ไฟล์) ก่อนแก้ไขระบบ", "containment"),
+    ("หยุด process, แยกเครื่อง/isolate, บล็อก IP หรือช่องทางที่ผู้โจมตีใช้อยู่", "containment"),
+    ("disable บัญชี, บังคับ logoff, revoke session/ticket, ถอนสิทธิ์ที่ผู้โจมตีกำลังใช้", "containment"),
+    ("ลบไฟล์/เครื่องมือ/persistence/backdoor ที่ผู้โจมตีทิ้งไว้", "eradication"),
+    ("reset รหัสผ่าน/credential/krbtgt", "eradication"),
+    ("hardening/patch/เปลี่ยนค่าระบบถาวร และ audit สิทธิ์ทั้งระบบ", "eradication"),
+    ("สร้างเครื่องใหม่/reimage/promote DC ใหม่/restore จาก backup และคืนเครื่องเข้าเครือข่าย", "recovery"),
+    ("ยืนยันผลของสิ่งที่ทำไปแล้ว, เฝ้าระวังหลังเหตุ, เงื่อนไขปิดเคส", "recovery"),
+]
+PHASE_NAMES = {s["phase"]: s["heading"] for s in SECTIONS}
+
+
+def phase_rules_text(phase: str) -> str:
+    """บล็อกกฎกลางที่ node Build Prompt แปะต่อท้าย fill_instruction ของเฟสนั้น"""
+    table = "\n".join(f"- {action} → {PHASE_NAMES[ph]}" for action, ph in ACTION_PHASE_RULES)
+    own = "; ".join(a for a, ph in ACTION_PHASE_RULES if ph == phase)
+    others = "; ".join(f"{a} ({PHASE_NAMES[ph]})" for a, ph in ACTION_PHASE_RULES if ph != phase)
+    return (
+        "--- กฎกลาง: งานแต่ละประเภทเขียนได้ที่เฟสเดียว ---\n"
+        f"{table}\n"
+        "แยกเฟสด้วยจุดประสงค์ ไม่ใช่คำกริยา: หยุดผู้โจมตีตอนนี้ (ชั่วคราว, เฉพาะจุดที่พบ) = Containment · "
+        "ลบต้นตอหรือปิดช่องทางถาวร (ครอบคลุมทั้งระบบ) = Eradication · คืนระบบหรือยืนยันผล = Recovery\n"
+        "งานของเฟสอื่นเขียนได้เฉพาะในรูป \"ยืนยันผล\" ห้ามสั่งทำซ้ำ\n"
+        f"ข้อยกเว้นเดียว: chunk ใน KNOWLEDGE BASE ที่มีป้าย {EARLY_LABEL} คืองานที่ทีมอนุมัติให้ทำในเฟสนี้แม้ปกติอยู่เฟสอื่น "
+        "ต้องเขียนเป็นขั้นตอนของเฟสนี้ตามเนื้อหา chunk นั้น (รวมเงื่อนไขว่าทำกับบัญชี/ระบบใด) และใส่เหตุผลสั้นๆ ไว้ในชื่อขั้นตอน\n"
+        f"เฟสนี้ ({PHASE_NAMES[phase]}) เขียนได้: {own}\n"
+        f"เฟสนี้ห้ามสั่งทำ: {others}"
+    )
+
+
+for _sec in SECTIONS:
+    _sec["phase_rules"] = phase_rules_text(_sec["phase"])
 
 
 # Sections ของ proactive playbook — 5 phase NIST IR Lifecycle ในมุมมอง "เชิงป้องกันล่วงหน้า"
@@ -598,16 +663,20 @@ PROACTIVE_SECTIONS = [
             "เนื้อหา: ประเมินพื้นผิวโจมตี (attack surface) ขององค์กรเทียบกับภัยคุกคามในข่าว และ "
             "threat hunting เชิงรุกด้วย IoC ที่ให้มา (ip/domain/hash/CVE) เพื่อหาว่ามีร่องรอยหรือจุดเสี่ยงอยู่แล้วหรือไม่ "
             "— ยังไม่ยืนยันว่าถูกโจมตี เป็นการค้นหาเชิงป้องกัน · IoC ทุกตัวในส่วน IoCs ต้องมีแถวของตัวเอง 1 แถวต่อ 1 IoC "
-            "(เขียนแถว IoC ก่อน แล้วตามด้วยแถวประเมินพื้นผิวโจมตีจาก KB) ถ้าไม่มี IoC ให้เขียนเฉพาะแถวจาก KB"
+            "(เขียนแถว IoC ก่อน แล้วตามด้วยแถวประเมินพื้นผิวโจมตีจาก KB) ถ้าไม่มี IoC ให้เขียนเฉพาะแถวจาก KB\n"
+            "ห้ามมีใน Part นี้: มาตรการแก้ไขหรือปรับค่าระบบ (อยู่ใน Part 3/4) — แถวที่ไม่ใช่ IoC ต้องเป็นการตรวจหาร่องรอยหรือจุดเสี่ยง"
         ),
     },
     {
         "phase": "containment",
         "heading": "Part 3: Immediate Hardening",
         "fill_instruction": (
+            # เดิมได้แต่ EDR/DLP ทั่วไปจาก M1040 ไม่มีงานที่ทำได้ทันทีจริง และไม่ใช้ IoC เลย (ทั้ง Gemini และ gpt-6-luna)
             "สร้างตาราง Markdown คอลัมน์: | ขั้นตอน | การกระทำ | ความเสี่ยง/ผลกระทบต่อการใช้งาน |\n"
-            "เนื้อหา: มาตรการลดพื้นผิวโจมตีที่ทำได้ทันที (immediate hardening) ระหว่างรอปิดช่องโหว่ถาวร — "
-            "เช่น จำกัดการเข้าถึง service ที่เสี่ยง, เพิ่ม MFA, ปรับนโยบายชั่วคราว — เชิงป้องกันล่วงหน้า ไม่ใช่การกักกันผู้โจมตี"
+            "เนื้อหา: มาตรการที่ทำได้ทันทีภายใน 24 ชั่วโมงโดยไม่ต้องรอโครงการใหญ่ — บล็อกหรือใส่ watchlist IoC ในส่วน IoCs "
+            "(IP ที่ firewall, domain/hostname ที่ DNS/proxy) ทุกตัว ตัวละ 1 แถว, ตรวจและถอนสิทธิ์ที่เสี่ยงทันที, "
+            "เปิด audit/telemetry ที่ยังขาด และเปิดกฎป้องกันในโหมด audit ก่อน — เชิงป้องกันล่วงหน้า ไม่ใช่การกักกันผู้โจมตี\n"
+            "ห้ามมีใน Part นี้: โครงการ hardening ระยะยาวที่ต้องวางแผน/ทดสอบนาน (อยู่ใน Part 4)"
         ),
     },
     {
@@ -616,7 +685,8 @@ PROACTIVE_SECTIONS = [
         "fill_instruction": (
             "สร้างตาราง Markdown คอลัมน์: | ขั้นตอน | รายละเอียด | เกณฑ์ยืนยันว่าสำเร็จ |\n"
             "เนื้อหา: ขั้นตอนปิดช่องโหว่/จุดอ่อนที่ภัยคุกคามในข่าวใช้ (patch, นโยบายรหัสผ่าน, ปิด service, "
-            "จำกัดสิทธิ์) เชิงป้องกันล่วงหน้า — ไม่ใช่การกำจัดผู้โจมตีที่เข้ามาแล้ว"
+            "จำกัดสิทธิ์) เชิงป้องกันล่วงหน้า — ไม่ใช่การกำจัดผู้โจมตีที่เข้ามาแล้ว ถ้ามาตรการมีผลกระทบต่อผู้ใช้ให้ระบุไว้ในรายละเอียด\n"
+            "ห้ามมีใน Part นี้: การบล็อก IoC (อยู่ใน Part 3)"
         ),
     },
     {
@@ -625,7 +695,9 @@ PROACTIVE_SECTIONS = [
         "fill_instruction": (
             "สร้างตาราง Markdown คอลัมน์: | สิ่งที่ต้องเฝ้าระวัง | แหล่ง log/เครื่องมือ | เงื่อนไขการแจ้งเตือน |\n"
             "เนื้อหา: ข้อเสนอกฎตรวจจับ (detection rules) และการเฝ้าระวังต่อเนื่อง เพื่อให้ตรวจพบได้เร็ว"
-            "หากภัยคุกคามตามข่าวมาถึงองค์กรจริง"
+            "หากภัยคุกคามตามข่าวมาถึงองค์กรจริง — เงื่อนไขการแจ้งเตือนต้องใช้เฉพาะ field ที่ log นั้นมีจริง "
+            "ถ้าต้องใช้ข้อมูลที่ event นั้นไม่มี (เช่น IP ต้นทาง) ให้ระบุว่าต้องเชื่อมกับ event ตัวไหนตาม KB; "
+            "IoC ใช้เป็นเงื่อนไขเสริม ไม่ใช่เงื่อนไขเดียว"
         ),
     },
 ]
@@ -650,24 +722,6 @@ class RetrieveRequest(BaseModel):
     stances: list[str] | None = None
 
 
-def technique_match(req_tech: str, chunk_techs: list[str]) -> str | None:
-    """
-    จับคู่ technique แบบตระกูล (ใช้ตรรกะเดียวกับ family() ใน node Split by Technique / Build Prompt เชิงรุก)
-      exact  = chunk ติดแท็ก technique นี้ตรงตัว
-      child  = chunk ติดแท็ก sub-technique ของ technique ที่ขอ (ขอ T1003 → chunk T1003.006) — เจาะจงกว่า ใช้ได้เต็มที่
-      parent = chunk ติดแท็ก parent ของ technique ที่ขอ (ขอ T1003.006 → chunk T1003) — เนื้อหาภาพรวม ใช้เสริม
-      None   = ไม่เกี่ยว (รวม sibling เช่น T1003.001 กับ T1003.006 — คนละ technique กัน)
-    เทียบเป็นรายการ ไม่ใช่ substring ของ string เดิม (เดิม "T1003.006" in "T1003" = False จึงไม่ได้ chunk ตัวแม่)
-    """
-    if req_tech in chunk_techs:
-        return "exact"
-    if any(t.startswith(req_tech + ".") for t in chunk_techs):
-        return "child"
-    if any(req_tech.startswith(t + ".") for t in chunk_techs):
-        return "parent"
-    return None
-
-
 @app.post("/retrieve", dependencies=[Depends(verify_key)])
 def retrieve(req: RetrieveRequest):
     """
@@ -685,8 +739,8 @@ def retrieve(req: RetrieveRequest):
     missing_techniques = technique ที่ทั้ง pool ไม่มี chunk ในตระกูลเลย (KB ไม่มีจริง ไม่ใช่แค่ไม่ติด top_k)
     partial_techniques = technique ที่มีแค่ chunk ระดับ parent รองรับ (ไม่มีเนื้อหาเจาะจง)
 
-    หมายเหตุ: ยังไม่ implement tiering เต็มรูปแบบ (primary/secondary ตาม doc_type)
-    ตาม ARCHITECTURE.md §4 — ตอนนี้ doc_type เป็นแค่ filter ธรรมดา ไม่ได้ตัดสิน grounding tier
+    tier ตาม doc_type: ในแต่ละขั้นข้างบน chunk ของ playbook มาก่อน defense/mitre (KB_LONGTERM_PLAN.md W8)
+    (ยังไม่ได้ติดธง grounding tier บน output — doc_type ใช้แค่จัดลำดับ)
     """
     collection = state["collection"]
 
@@ -712,9 +766,21 @@ def retrieve(req: RetrieveRequest):
 
     # candidate ทุกชิ้นในตระกูลของ technique ที่ขอ เรียงตามความคล้าย (ลำดับที่ Chroma คืนมา)
     candidates = []
+    by_text: dict[str, dict] = {}
+    req_subs = {t: [s for s in req.technique_ids if s.startswith(t + ".")] for t in req.technique_ids}
     for doc, meta in zip(docs, metas):
         chunk_techs = [t.strip() for t in meta.get("technique_ids", "").split(",") if t.strip()]
-        kinds = {t: k for t in req.technique_ids if (k := technique_match(t, chunk_techs))}
+        kinds = {t: k for t in req.technique_ids if (k := technique_match(t, chunk_techs, req_subs[t]))}
+        # ATT&CK ใช้ข้อความเดียวกันกับ technique แม่และ sub (เช่น M1040 ของ T1003 กับ T1003.001) — เก็บชิ้นแรก
+        # (คล้ายสุด) ชิ้นเดียว แล้วรวมผลจับคู่ technique เข้าไป แทนที่จะให้ข้อความซ้ำกินที่ใน top_k
+        if kinds and doc in by_text:
+            prev = by_text[doc]
+            for t, k in kinds.items():
+                if prev["_kinds"].get(t) in (None, "parent"):
+                    prev["_kinds"][t] = k
+            if any(k != "parent" for k in prev["_kinds"].values()):
+                prev["match"] = "specific"
+            continue
         if kinds:
             candidates.append({
                 "text": doc,
@@ -722,14 +788,21 @@ def retrieve(req: RetrieveRequest):
                 "threat_name": meta.get("threat_name", ""),
                 "doc_type": meta.get("doc_type", "playbook"),
                 "technique_ids": chunk_techs,
+                # ป้าย {early} ใน KB — Build Prompt ติดป้ายข้อยกเว้นเฟสให้ chunk นี้ (phase_rules_text อธิบายความหมาย)
+                "early_action": bool(meta.get("early_action", False)),
                 # chunk ที่ตรง technique ใดตัวหนึ่งแบบ exact/child ถือว่าเจาะจง แม้จะเป็น parent ของอีกตัว
                 "match": "specific" if any(k != "parent" for k in kinds.values()) else "parent",
                 "_kinds": kinds,
             })
+            by_text[doc] = candidates[-1]
 
-    # ลำดับพิจารณา: ชิ้นเจาะจงทั้งหมดก่อน แล้วค่อยชิ้นภาพรวม (ภายในกลุ่มเรียงตามความคล้าย)
-    order = [i for i, c in enumerate(candidates) if c["match"] == "specific"] + \
-            [i for i, c in enumerate(candidates) if c["match"] == "parent"]
+    # ลำดับพิจารณา: ชิ้นเจาะจงก่อนชิ้นภาพรวม และภายในแต่ละกลุ่ม playbook ก่อนเอกสารอื่น (ภายใน tier เรียงตามความคล้าย)
+    # playbook เขียนจาก scenario จริงเป็นแหล่งหลักของเชิงรับ ส่วน defense เป็นแนวทางระดับ technique ที่เติมที่เหลือ
+    # เดิมเรียงปนกันด้วยความคล้ายอย่างเดียว พอ playbook มี Sub ครบตามมาตรฐาน Sub ของ playbook เองถูก defense ที่เขียนกลางๆ
+    # แย่งที่ (T1649: hardening ของ 09 ที่มี KB5014754 หลุด top 5 — KB_LONGTERM_PLAN.md W8)
+    # เชิงรุกไม่มี playbook ใน pool (doc_types defense/mitre) ลำดับจึงเหมือนเดิม
+    order = [i for match in ("specific", "parent") for tier in (True, False)
+             for i, c in enumerate(candidates) if c["match"] == match and (c["doc_type"] == "playbook") == tier]
 
     chosen: list[int] = []
     for tech in req.technique_ids:  # 1. ทุก technique ได้อย่างน้อย 1 ชิ้น
@@ -1442,10 +1515,13 @@ def notify_messages(req: NotifyRequest):
 
     it_lines += ["", "ขั้นตอนถัดไป:"]
     if proactive:
+        # ชื่อ Part อ่านจาก PROACTIVE_SECTIONS — เดิม hardcode "Part 2" ค้างจากตอนมี 3 Part (Part 2 ตอนนี้คือ Threat Hunting)
+        hardening_parts = " และ ".join(
+            s["heading"] for s in PROACTIVE_SECTIONS if s["phase"] in ("containment", "eradication"))
         it_lines += [
             "  1. Review playbook draft แล้วกดอนุมัติ/แก้ไขก่อนใช้จริง (Human Review Gate)",
             "  2. Hunt IoC ข้างต้นใน log ย้อนหลัง — ยืนยันว่าองค์กรยังไม่ถูกโจมตี",
-            "  3. วางแผน patch/hardening ตาม Part 2 ของ playbook",
+            f"  3. วางแผน patch/hardening ตาม {hardening_parts} ของ playbook",
         ]
     else:
         it_lines += [

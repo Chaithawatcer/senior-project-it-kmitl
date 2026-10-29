@@ -183,6 +183,21 @@ def compute_dedup_key(technique_ids: list[str], primary_entity: str) -> str:
 # ---------------------------------------------------------------- ขั้นที่ 2: normalize
 
 
+def _host_role(raw: dict) -> tuple[str | None, str | None]:
+    """
+    บทบาทของเครื่องที่เกิดเหตุ — Wazuh ไม่มี field บอกว่าเป็น Domain Controller ตรงๆ
+    ทางที่ถูกคือใส่ agent ของ DC ไว้ใน agent group (เช่น "domain_controllers") แล้ว alert จะมี agent.groups ติดมา
+    ⚠️ ระหว่างที่ยังไม่ได้ตั้ง group ใช้คำว่า "domain controller" ใน rule.description แทน (ชั่วคราว — rule ต้องเขียนให้จำกัด DC จริง)
+    คืน (role, ที่มาของข้อมูล) — role None = ไม่รู้
+    """
+    groups = [str(g).lower() for g in ((raw.get("agent") or {}).get("groups") or [])]
+    if any("domain_controller" in g or "domain-controller" in g or g in ("dc", "dcs") for g in groups):
+        return "domain_controller", "agent.groups"
+    if "domain controller" in str((raw.get("rule") or {}).get("description") or "").lower():
+        return "domain_controller", "rule.description (ชั่วคราว)"
+    return None, None
+
+
 def normalize_alert(raw: dict) -> dict:
     """
     Anti-Corruption Layer — แปลง schema เฉพาะของ SIEM ยี่ห้อหนึ่ง (ตอนนี้รองรับ Wazuh
@@ -192,9 +207,12 @@ def normalize_alert(raw: dict) -> dict:
     ev = (raw.get("data") or {}).get("win", {}).get("eventdata", {}) or {}
     ctx = (raw.get("data") or {}).get("additional_context", {}) or {}
     win_system = (raw.get("data") or {}).get("win", {}).get("system", {}) or {}
+    host_role, host_role_basis = _host_role(raw)
 
     return {
         "host": (raw.get("agent") or {}).get("name"),
+        "host_role": host_role,
+        "host_role_basis": host_role_basis,
         "source_ip": ev.get("ipAddress") or (raw.get("data") or {}).get("srcip"),
         "target_user": ev.get("targetUserName") or (raw.get("data") or {}).get("srcuser"),
         "target_domain": ev.get("targetDomainName"),

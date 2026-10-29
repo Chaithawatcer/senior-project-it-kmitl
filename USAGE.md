@@ -1,10 +1,10 @@
 # วิธีใช้งาน Omnissiah (สถานะปัจจุบัน) (docker start omnissiah-n8n)
 
-> ขอบเขตที่ทำได้ตอนนี้: **Pipeline 1 เชิงรับ** ครบทั้งเส้น demo (manual trigger + mock Wazuh alert →
-> NCSC/Escalation → RAG playbook) **บวก webhook รับ alert จริงแยกต่างหาก** (`/alerts/ingest` — ดู §3.5)
-> ที่ทำ Normalize → Central Schema + dedup + t0/t1 + สกัด observables ตาม ARCHITECTURE.md §2 ขั้น 1-3
-> รวม **NCSC Categorisation + Escalation Matrix** แล้ว (deterministic, ดู HANDOFF.md §4.6)
-> ยังไม่มี: Pipeline 2 (RSS), CTI enrichment (VirusTotal/AbuseIPDB — `cti_verdict` เป็น `"unknown"` เสมอตอนนี้), Teams/LINE notification, Review Gate, การเชื่อม `/alerts/ingest` เข้ากับ workflow สร้าง playbook เต็มเส้น (ยังเป็น 2 workflow แยกกัน — ดู §3.5)
+> ขอบเขตที่ทำได้ตอนนี้ (สถานะละเอียดและเหตุผลอยู่ใน HANDOFF.md หัวข้อ 2 — เอกสารนี้บอกแค่วิธีรัน):
+> **Pipeline 1 เชิงรับ** ครบเส้น (mock Wazuh alert → `/alerts/ingest` → CTI Enrichment (VirusTotal/AbuseIPDB) →
+> NCSC/Escalation (deterministic) → RAG playbook 5 phase → Export Markdown) + webhook รับ alert จริงแยก (หัวข้อ 3.5)
+> **Pipeline 2 เชิงรุก** ครบเส้น (MISP ของ สกมช. ตามรอบ + Mock CTI Feed → `/intel/ingest` → แยกรายเทคนิค → RAG playbook → ข้อความแจ้งเตือน)
+> ยังไม่มี: ส่ง Teams/LINE จริง, Human Review Gate
 
 ---
 
@@ -16,17 +16,20 @@
 <repo root>/
 ├─ requirements.txt          Python dependencies
 ├─ ARCHITECTURE.md           สถาปัตยกรรมเป้าหมาย 6 layers
-├─ n8n-workflow.json         workflow เชิงรับเต็มเส้น (mock alert → ingest → CTI → NCSC → RAG playbook)
+├─ n8n-workflow.json         workflow เชิงรับเต็มเส้น (mock alert → ingest → CTI → NCSC → RAG playbook) — LLM: Gemini
+├─ n8n-workflow-openai.json  ตัวเดียวกันแต่เรียก OpenAI — สร้างด้วย gen_openai_workflows.py (ห้ามแก้ตรง)
 ├─ n8n-workflow-reactive-ingest.json  workflow แยก — Webhook จริง → /alerts/ingest
-├─ n8n-workflow-proactive.json  workflow เชิงรุกเต็มเส้น (mock feed → dedup → RAG → notify) ⭐ ใหม่
+├─ n8n-workflow-proactive.json  workflow เชิงรุกเต็มเส้น (MISP + mock feed → dedup → RAG → notify)
+├─ n8n-workflow-proactive-openai.json  ตัวเดียวกันแต่เรียก OpenAI (สร้างด้วย gen_openai_workflows.py)
 └─ Project/
-   ├─ central_schema.py      Central Schema ทั้ง 2 ท่อ: CaseRecord (เชิงรับ) + IntelRecord (เชิงรุก) ⭐ อัปเดต
-   ├─ 01_ingest.py           อ่าน playbooks/**/*.md → chunk → embed → ChromaDB (รองรับ subfolder)
+   ├─ central_schema.py      Central Schema ทั้ง 2 ท่อ: CaseRecord (เชิงรับ) + IntelRecord (เชิงรุก)
+   ├─ 01_ingest.py           ตรวจกฎ KB (kb_lint.py) → chunk → embed → ChromaDB → พิมพ์ coverage (kb_coverage.py)
+   ├─ kb_lint.py             กฎโครงสร้าง KB — ผิดกฎแล้ว ingest หยุด · ทดสอบกฎ: kb_lint_test.py
+   ├─ kb_coverage.py         นับ chunk ต่อ technique × phase × pipeline (ดูช่องที่ KB ยังไม่มีเนื้อหา)
+   ├─ technique_family.py    กฎจับคู่ technique แบบตระกูล ที่ /retrieve และ kb_coverage.py ใช้ร่วมกัน
    ├─ gen_mitre_kb.py        ดึง MITRE Mitigations ทางการเข้า KB (ต้องดาวน์โหลด STIX data ก่อน)
-   ├─ api.py                 FastAPI 12 endpoints ให้ n8n เรียก
-   ├─ playbooks/*.md         Knowledge Base ส่วน threat playbook (3 ไฟล์, doc_type=playbook)
-   ├─ playbooks/defense/     KB ส่วนเอกสารป้องกันรายเทคนิค (doc_type=defense)
-   ├─ playbooks/mitre/       KB ส่วน MITRE Mitigations ทางการ (doc_type=mitre, สร้างโดย gen_mitre_kb.py)
+   ├─ api.py                 FastAPI ให้ n8n เรียก (รายการ endpoint: หัวข้อ 6 หรือ http://localhost:8000/docs)
+   ├─ playbooks/             Knowledge Base 3 ส่วน: playbook/ defense/ mitre/ — วิธีเขียนและกฎ: playbooks/README.md
    ├─ mitre_data/            STIX data ดิบ (~50MB, ไม่ commit — .gitignore ไว้แล้ว)
    └─ chroma_db/             vector store (ถูกสร้างโดย 01_ingest.py)
 ```
@@ -59,7 +62,7 @@ pip install -r requirements.txt
 
 macOS/Linux บางเครื่องต้องใช้ `python3` แทน `python`
 
-> ครั้งแรกที่รัน `01_ingest.py` (หรือ start `api.py`) จะดาวน์โหลด embedding model `intfloat/multilingual-e5-small` (~470 MB) จาก Hugging Face อัตโนมัติ ต้องต่อเน็ต — ต้องติดตั้ง `sentence-transformers` ตาม `requirements.txt` ก่อน (ดึง PyTorch มาด้วย; มี GPU ให้ติดตั้ง torch แบบ CUDA เอง) · เปลี่ยนโมเดลเมื่อไหร่ต้องรัน `01_ingest.py` ใหม่ (HANDOFF.md §4.1)
+> ครั้งแรกที่รัน `01_ingest.py` (หรือ start `api.py`) จะดาวน์โหลด embedding model `intfloat/multilingual-e5-small` (~470 MB) จาก Hugging Face อัตโนมัติ ต้องต่อเน็ต — ต้องติดตั้ง `sentence-transformers` ตาม `requirements.txt` ก่อน (ดึง PyTorch มาด้วย; มี GPU ให้ติดตั้ง torch แบบ CUDA เอง) · เปลี่ยนโมเดลเมื่อไหร่ต้องรัน `01_ingest.py` ใหม่ (HANDOFF.md หัวข้อ 4.1)
 >
 > `.venv/` และ `chroma_db/` เป็นของใครของมัน ไม่ต้อง commit — แต่ละคนสร้างเองบนเครื่องตัวเอง
 
@@ -77,7 +80,7 @@ curl -L -o mitre_data/enterprise-attack.json \
 python gen_mitre_kb.py
 ```
 
-สร้างไฟล์ `.md` ใน `playbooks/mitre/` จาก MITRE ATT&CK official Mitigations (offline หลังดาวน์โหลด STIX แล้ว) — ข้ามขั้นนี้ได้ถ้าไม่อยากรอโหลดไฟล์ 50MB แต่ KB จะไม่ครบ 3 ส่วนตาม proposal §3.2
+สร้างไฟล์ `.md` ใน `playbooks/mitre/` จาก MITRE ATT&CK official Mitigations (offline หลังดาวน์โหลด STIX แล้ว) — ข้ามขั้นนี้ได้ถ้าไม่อยากรอโหลดไฟล์ 50MB แต่ KB จะไม่ครบ 3 ส่วนตาม proposal หัวข้อ 3.2
 
 ### ขั้นที่ 1 — Ingest Knowledge Base
 
@@ -86,7 +89,9 @@ cd Project
 python 01_ingest.py
 ```
 
-ผลลัพธ์: ตารางสรุปจำนวน chunks แยกตาม phase และโฟลเดอร์ `chroma_db/` ถูกสร้าง (ตอนนี้ควรเห็น 5 phase: preparation/detection_analysis/containment/eradication/recovery)
+ผลลัพธ์: `✅ KB ผ่านกฎโครงสร้าง`, ตารางสรุปจำนวน chunks แยกตาม phase (5 phase: preparation/detection_analysis/containment/eradication/recovery), โฟลเดอร์ `chroma_db/` และรายงาน coverage (technique/phase ที่ยังไม่มี chunk เจาะจง)
+
+ถ้า KB ผิดกฎ สคริปต์จะพิมพ์รายการไฟล์/บรรทัดที่ผิดแล้วหยุด **โดยไม่แตะ `chroma_db/` เดิม** — แก้ตามข้อความแล้วรันใหม่ (ตรวจอย่างเดียวไม่ ingest: `python kb_lint.py`)
 
 **ต้องรันขั้นนี้ก่อนเสมอ** — `api.py` ใช้ `get_collection()` ถ้ายังไม่มี collection ชื่อ `omnissiah_procedures` จะ crash ตอน startup ทันที
 
@@ -115,7 +120,7 @@ python -m uvicorn api:app --host 0.0.0.0 --port 8000
 ### ขั้นที่ 3 — Import workflow เข้า n8n
 
 1. เปิด n8n → เมนู ⋯ มุมขวาบน → **Import from File** → เลือก `n8n-workflow.json`
-2. แก้ค่าใน **7 node** นี้ให้ตรงกับที่ตั้งไว้ขั้นที่ 2 (header `X-API-Key`):
+2. แก้ค่าใน node ที่เรียก backend ให้ตรงกับที่ตั้งไว้ขั้นที่ 2 (header `X-API-Key`):
    `Ingest Alert`, `CTI Enrichment`, `Assess Severity`, `Get Sections`, `Retrieve Chunks`, `Assemble Playbook`, `Save Draft`
 3. node `Gemini Generate` → แก้ header `x-goog-api-key` จาก `Gemini-API` เป็น API key จริงจาก Google AI Studio
    (⚠️ คนละ header name กับ node อื่น — ห้าม copy header ของ node นี้ไปวาง node อื่น)
@@ -132,22 +137,22 @@ python -m uvicorn api:app --host 0.0.0.0 --port 8000
 4. ยิง POST ไปที่ URL ที่ node `Webhook` แสดง (ปกติ `http://localhost:5678/webhook/alerts/ingest`) ด้วย mock Wazuh alert (ดูตัวอย่าง JSON ใน `Project/central_schema.py`'s `AlertIngestRequest` หรือใน HANDOFF.md)
 5. ยิงซ้ำด้วย payload เดิมอีกครั้ง — ต้องได้ `"status": "dedup_hit"` คืน `case_id` เดิม เป็นการยืนยันว่า dedup ทำงาน
 
-### ขั้นที่ 3.6 — Proactive Workflow (Pipeline 2 เชิงรุก, mock feed) ⭐ ใหม่
+### ขั้นที่ 3.6 — Proactive Workflow (Pipeline 2 เชิงรุก)
 
-`n8n-workflow-proactive.json` คือ Pipeline 2 ทั้งเส้น: ข่าวกรองภัยคุกคาม → playbook ป้องกันล่วงหน้า +
-ข้อความแจ้งผู้บริหาร + ข้อความแจ้งฝ่ายไอที — ตอนนี้ใช้ **Mock CTI Feed** (Code node) แทน RSS จริง
-โดยจงใจใส่ข่าว 2 ชิ้นที่เป็น **เรื่องเดียวกันคนละสำนัก** (The Hacker News + CISA อ้าง CVE เดียวกัน)
-เพื่อสาธิต dedup ข้ามแหล่งข่าว: ชิ้นแรก `created` ชิ้นที่สอง `dedup_hit` แล้วถูก Filter ตัดทิ้ง
+`n8n-workflow-proactive.json` คือ Pipeline 2 ทั้งเส้น: ข่าวกรองภัยคุกคาม → playbook ป้องกันล่วงหน้า (1 ใบต่อ technique) +
+ข้อความแจ้งผู้บริหาร + ข้อความแจ้งฝ่ายไอที — มีทางเข้า 2 ทาง (ลำดับ node: หัวข้อ 5.2)
+- **ของจริง:** `Schedule Trigger` → `Fetch MISP Events` (MISP ของ สกมช.) — ค่าที่ต้องตั้ง: HANDOFF.md หัวข้อ 0.4(จ)
+- **demo/fallback:** `Manual Trigger` → `Mock CTI Feed` — ข่าว 2 ชิ้นที่เป็น**เรื่องเดียวกันคนละสำนัก** (The Hacker News + CISA อ้าง CVE เดียวกัน)
+  สาธิต dedup ข้ามแหล่งข่าว: ชิ้นแรก `created` ชิ้นที่สอง `dedup_hit` แล้วถูก Filter ตัดทิ้ง
 
 1. Import `n8n-workflow-proactive.json` เข้า n8n
-2. แก้ header `X-API-Key` ใน **6 node**: `Ingest Intel`, `Get Sections`, `Retrieve Chunks`,
-   `Assemble Playbook`, `Save Draft`, `Notify Messages`
+2. แก้ header `X-API-Key` ในทุก node ที่เรียก backend (HTTP Request ที่ชี้ `host.docker.internal:8000` — เช่น `Ingest Intel`,
+   `Get Sections`, `Retrieve Chunks`, `Assemble Playbook`, `Save Draft`, `Notify Messages`, `Enrich Hashes (VT)`, `Mark Processed`, `Reset Intel Store (DEV)`)
 3. node `Gemini Generate` → ใส่ Gemini key จริง (header `x-goog-api-key` เหมือน workflow หลัก)
 4. กด **Execute Workflow** — ผลลัพธ์สุดท้ายอยู่ที่ node `Prepare Notifications`:
    `playbook_id` + `executive_message` (ผู้บริหาร — ไม่มีศัพท์เทคนิค/IoC) + `it_message` (ฝ่ายไอที — technique + IoC แบบ defang + ขั้นตอนถัดไป)
 
-ของจริงในอนาคต: แทน `Manual Trigger`+`Mock CTI Feed` ด้วย **Schedule Trigger + RSS Read** แล้วต่อ
-`Prepare Notifications` เข้า Teams/LINE node — logic ที่เหลือไม่ต้องแก้เลย
+ยังไม่ได้ทำ: ต่อ `Prepare Notifications` เข้า Teams/LINE node — logic ที่เหลือไม่ต้องแก้
 
 ---
 
@@ -167,7 +172,10 @@ workflow ตั้ง URL เป็น `http://host.docker.internal:8000` ซึ
 
 ## 5. Flow การทำงาน
 
-### 5.1 เชิงรับ — `n8n-workflow.json` (15 node)
+ลำดับ node ด้านล่างสรุปจาก `connections` ของไฟล์ workflow — ถ้าแก้ workflow แล้วไม่ตรง ให้ถือไฟล์ JSON เป็นหลัก
+(ค่าพารามิเตอร์ เช่นชื่อโมเดล/maxOutputTokens/top_k ดูใน node นั้นโดยตรง ไม่คัดลอกมาไว้ที่นี่)
+
+### 5.1 เชิงรับ — `n8n-workflow.json`
 
 ```
 Manual Trigger
@@ -177,43 +185,40 @@ Manual Trigger
   → Assess Severity         POST /assess/severity   ได้ NCSC category + Escalation Matrix (ใช้ cti_verdict จริง)
   → Get Sections            GET /template/sections   ได้ 5 phase (preparation/detection_analysis/containment/eradication/recovery)
   → Split Out Sections      แตกเป็น 5 item
-  ┌─ วนต่อ phase ─────────────────────────────────┐
-  │ → Retrieve Chunks       POST /retrieve         ค้น ChromaDB ตาม phase + technique (+ doc_type ถ้าระบุ)
-  │ → Rate Guard            หน่วงเวลากัน Gemini rate limit
-  │ → Build Prompt          fill_instruction + alert context + RAG chunks
-  │ → Gemini Generate       gemini-flash-lite-latest
+  ┌─ Loop Over Phases (ทีละ phase) ────────────────┐
+  │ → Retrieve Chunks       POST /retrieve         phase + technique + stances ["reactive","both"]
+  │ → Rate Guard            หน่วงเวลากัน LLM rate limit
+  │ → Build Prompt          fill_instruction + กฎกลาง + alert context + RAG chunks + ขั้นตอนของเฟสก่อนหน้า
+  │ → Gemini Generate       (OpenAI Generate ใน n8n-workflow-openai.json)
   │ → Extract Section       ดึงข้อความออกจาก response
   └────────────────────────────────────────────────┘
   → Aggregate Sections      รวม 5 phase + แนบผล CTI + Assess Severity
   → Assemble Playbook       POST /playbooks/assemble   ได้ markdown (มี CTI + NCSC/Escalation table)
   → Save Draft              POST /playbooks            เก็บสถานะ draft + ncsc_category + escalation_tier
+  → Export Markdown         ไฟล์ .md ของ playbook
 ```
 
-ผลลัพธ์สุดท้ายอยู่ใน output ของ node `Save Draft` — คลิกดูใน n8n ได้เลย
-
-### 5.2 เชิงรุก — `n8n-workflow-proactive.json` (17 node) ⭐ ใหม่
+### 5.2 เชิงรุก — `n8n-workflow-proactive.json`
 
 ```
-Manual Trigger
-  → Mock CTI Feed           ข่าว 2 ชิ้น "เรื่องเดียวกันคนละสำนัก" (Hacker News + CISA, CVE เดียวกัน)
+Schedule Trigger → Fetch MISP Events → Normalize MISP Events ─┐   (ของจริง: MISP ของ สกมช.)
+Manual Trigger → Reset Intel Store (DEV) → Mock CTI Feed ─────┤   (demo/fallback)
   → Ingest Intel            POST /intel/ingest      normalize → IntelRecord + dedup ข้ามแหล่งข่าว
                                                      + สกัด facts (verbatim) / IoCs / techniques
   → Filter New Intel        เอาเฉพาะ status=created (ข่าวซ้ำโดน dedup_hit ตัดทิ้งตรงนี้)
-  → Limit 1 Story           กัน Gemini ถูกยิงหลายเรื่องในรอบ demo เดียว
-  → Get Sections            GET /template/sections?pipeline=proactive  ได้ 5 sections เชิงป้องกัน (Part 1-5)
-  → Split Out Sections      แตกเป็น 5 item
-  ┌─ วนต่อ section ────────────────────────────────┐
-  │ → Retrieve Chunks       POST /retrieve          doc_types: ["defense","mitre"] (บริบทเชิงป้องกัน)
+  → Enrich Hashes (VT) → Apply Enrichment   เช็ค hash ใน IoC กับ VirusTotal
+  → Split by Technique      1 ข่าว → 1 item ต่อ technique (1 technique = 1 playbook)
+  ┌─ Loop Over Items (ทีละ technique) ───────────────────────────────────┐
+  │ → Get Sections          GET /template/sections?pipeline=proactive  5 sections (Part 1-5)
+  │ → Split Out Sections → Retrieve Chunks   doc_types ["defense","mitre"] + stances ["proactive","both"]
   │ → Rate Guard → Build Prompt (facts+IoCs+chunks) → Gemini Generate → Extract Section
-  └────────────────────────────────────────────────┘
-  → Aggregate Sections      รวม 5 sections + intel_source + iocs
-  → Assemble Playbook       POST /playbooks/assemble   ได้ Proactive Defense Playbook + IoC table (defanged)
-  → Save Draft              POST /playbooks
-  → Notify Messages         POST /notify/messages      สร้างข้อความผู้บริหาร + ข้อความฝ่ายไอที
-  → Prepare Notifications   ก้อนสุดท้าย: playbook_id + executive_message + it_message
+  │ → Aggregate Sections → Assemble Playbook → Save Draft
+  │ → Notify Messages       POST /notify/messages   ข้อความผู้บริหาร + ข้อความฝ่ายไอที
+  │ → Prepare Notifications → Render Markdown → Markdown to File → Mark Processed
+  └──────────────────────────────────────────────────────────────────────┘
 ```
 
-ผลลัพธ์สุดท้ายอยู่ใน output ของ node `Prepare Notifications`
+ผลลัพธ์: ไฟล์ markdown ต่อ technique + ข้อความแจ้งเตือนใน output ของ node `Prepare Notifications`
 
 ---
 
@@ -293,40 +298,16 @@ curl.exe -X POST http://localhost:8000/retrieve `
 
 ## 7. เพิ่ม playbook ใหม่เข้า Knowledge Base
 
-สร้างไฟล์ `.md` ใน `Project/playbooks/` (หรือ `playbooks/defense/` ถ้าเป็นเอกสารรายเทคนิคไม่ผูก threat) ตามรูปแบบนี้:
+**คู่มือ + template + กฎทั้งหมดอยู่ที่ [`Project/playbooks/README.md`](Project/playbooks/README.md) ที่เดียว** — กฎถูกบังคับโดย `Project/kb_lint.py` (ingest หยุดถ้าผิด) ไม่ต้องจำ
 
-```markdown
----
-threat_name: Brute Force
-technique_ids: ["T1110.001", "T1110.003", "T1078"]
-severity: Medium
-source_doc: Brute_Force_IR_Playbook_v1
-doc_type: playbook
----
+สรุปสั้น:
 
-## Phase: containment
-### Sub: short_term
-- เนื้อหา...
-
-### Sub: evidence_preservation [T1078]
-- ถ้าใส่ T-code ท้ายชื่อ Sub จะ override technique ของทั้งไฟล์เฉพาะ chunk นี้
-
-## Phase: eradication
-### Sub: process_removal
-- เนื้อหา...
-
-## Phase: recovery
-### Sub: service_restoration
-- เนื้อหา...
-```
-
-กติกา:
-
-- **ต้องมี frontmatter** ไม่งั้นไฟล์ถูกข้ามพร้อม warning สีเหลือง
-- `## Phase:` ต้องใช้ชื่อตรงกับ **5 ค่านี้เท่านั้น**: `preparation`, `detection_analysis`, `containment`, `eradication`, `recovery` (NIST SP 800-61 — ดู HANDOFF.md §4.2) ถ้าสะกดไม่ตรง `/retrieve` จะกรองไม่เจอและคืน chunks ว่าง
-- `doc_type` เป็น `playbook` (default ถ้าไม่ใส่), `defense`, หรือ `mitre` — ใช้กรองผ่าน `/retrieve`'s `doc_types` param ได้
+- วางไฟล์ที่ `Project/playbooks/<playbook|defense|mitre>/<TAxxxx_tactic>/<Txxxx_technique>/<file>.md`
+- **1 file = 1 technique** (และ sub-technique ของมัน) — ทั้ง `technique_ids` และแท็ก `[...]` ท้าย `### Sub:`
+- ต้องมีครบ 5 phase และ playbook ต้องมี Sub ตามบทบาทที่กำหนด (ดูตารางใน README)
 - 1 `### Sub:` = 1 chunk
-- แก้เสร็จต้องรัน `python 01_ingest.py` ใหม่ (รองรับ subfolder แล้ว ไม่ต้องย้ายไฟล์มาไว้ระดับบนสุด)
+- ตรวจก่อน: `cd Project && python kb_lint.py` → แล้ว `PYTHONIOENCODING=utf-8 python 01_ingest.py`
+- แก้ KB แล้วรันชุด regression ทั้งชุด (KB_LONGTERM_PLAN.md W5)
 
 ---
 
@@ -348,8 +329,8 @@ doc_type: playbook
 
 - `_STORE` ใน `api.py` เป็น dict ในหน่วยความจำ — **restart แล้วข้อมูลหายหมด** ยังไม่ได้ต่อฐานข้อมูลจริง
 - `fallback_used` hardcode เป็น `False` ตลอด
-- Coverage tier (full / partial / none) ตาม ARCHITECTURE.md §4 ยังไม่ได้ implement เต็มรูปแบบ — ตอนนี้มีแค่ `missing_techniques` แบบ binary (แต่มี `doc_type` filter ให้ต่อยอดแล้ว)
-- `POST /alerts/ingest` (webhook จริง, §3.5) กับ workflow สร้าง playbook เต็มเส้น (`n8n-workflow.json`, ยังใช้ Mock node) **ยังเป็นคนละ workflow แยกกัน** — ยังไม่เชื่อมเป็นเส้นเดียว
+- Coverage tier (full / partial / none) ตาม ARCHITECTURE.md หัวข้อ 4 ยังไม่ได้ implement เต็มรูปแบบ — ตอนนี้มี `missing_techniques` / `partial_techniques` จาก `/retrieve`
+- workflow สร้าง playbook (`n8n-workflow.json`) รับ alert จาก `Mock Wazuh Alert` — สลับเป็น Webhook จริงแบบ `n8n-workflow-reactive-ingest.json` ได้โดยไม่ต้องแก้ node อื่น (ทั้งสองเรียก `/alerts/ingest` ตัวเดียวกัน)
 - `_CASES` ใน `api.py` (store ของ `/alerts/ingest`) เป็น dict ในหน่วยความจำเหมือน `_STORE` — restart แล้วหายหมด และยังไม่มี unique index กัน race condition ตอนสอง request เข้าพร้อมกัน
-- `cti_verdict` เป็น `"unknown"` เสมอ — CTI enrichment (VirusTotal/AbuseIPDB) ยังไม่ implement ทำให้ NCSC category บางเคสยังไม่แม่นเท่าที่ควร (ดู HANDOFF.md §4.6)
-- `account_privilege` มาจาก lookup table hardcode ใน n8n (`ACCOUNT_PRIVILEGE_LOOKUP`) — ยังไม่ได้ถาม AD group membership จริง
+- `cti_verdict` ได้ค่า `"unknown"` เมื่อไม่ได้ตั้ง `VIRUSTOTAL_API_KEY` / `ABUSEIPDB_API_KEY` หรือเป็น private IP (rubric NCSC ตีความ unknown แบบระมัดระวัง — HANDOFF.md หัวข้อ 4.6)
+- `account_privilege` มาจาก lookup table hardcode (`ACCOUNT_PRIVILEGE_LOOKUP` ใน `central_schema.py`) — ยังไม่ได้ถาม AD group membership จริง

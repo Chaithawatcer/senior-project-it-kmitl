@@ -1,0 +1,564 @@
+{
+ "llm": "openai",
+ "model": "gpt-6-luna",
+ "technique": "T1003.001",
+ "intel_source": "summary",
+ "misp_event_id": "1683",
+ "case_threat_name": "OS Credential Dumping: LSASS Memory",
+ "intel_threat_name": "[TEST] AD domain compromise chain — Kerberoast → DCSync → Golden Ticket → ransomware (ATT&CK v19)",
+ "intel_query_name": "OS Credential Dumping: DCSync",
+ "intel_facts": [
+  "[TEST] AD domain compromise chain — Kerberoast → DCSync → Golden Ticket → ransomware (ATT&CK v19)\nNetwork activity/ip-src: 198.51.100.23 (Attacker host performing DCSync (test range))\nNetwork activity/domain: kdc-relay.example.local (Rogue DC hostname (test))\nPayload delivery/sha256: 44d88612fea8a8f36de82e1278abb02f000000000000000000000000abcdef12 (Ransomware payload pushed via GPO (test hash))\nATT&CK: Rogue Domain Controller - T1207 T1207\nATT&CK: Steal or Forge Authentication Certificates - T1649 T1649\nATT&CK: Data Encrypted for Impact - T1486 T1486\nTag: misp-galaxy:mitre-attack-pattern=\"Valid Accounts: Domain Accounts - T1078.002\"\nTag: misp-galaxy:mitre-attack-pattern=\"Brute Force: Password Spraying - T1110.003\"\nTag: misp-galaxy:mitre-attack-pattern=\"Steal or Forge Kerberos Tickets: Kerberoasting - T1558.003\"\nTag: misp-galaxy:mitre-attack-pattern=\"OS Credential Dumping: DCSync - T1003.006\"\nTag: misp-galaxy:mitre-attack-pattern=\"Steal or Forge Kerberos Tickets: Golden Ticket - T1558.001\"\nTag: misp-galaxy:mitre-attack-pattern=\"Rogue Domain Controller - T1207\"\nTag: misp-galaxy:mitre-attack-pattern=\"Domain or Tenant Policy Modification: Group Policy Modification - T1484.001\"\nTag: misp-galaxy:mitre-attack-pattern=\"Steal or Forge Authentication Certificates - T1649\"\nTag: misp-galaxy:mitre-attack-pattern=\"Use Alternate Authentication Material: Pass the Hash - T1550.002\"\nTag: misp-galaxy:mitre-attack-pattern=\"Data Encrypted for Impact - T1486\"\nTag: tlp:amber\nATT&CK (keyword-mapped): T1110.003 T1110 T1003 T1558.003 T1550.002 T1486"
+ ],
+ "intel_iocs": {
+  "ips": [
+   "198.51.100.23"
+  ],
+  "hashes": [
+   "44d88612fea8a8f36de82e1278abb02f000000000000000000000000abcdef12"
+  ],
+  "domains": [],
+  "cves": []
+ },
+ "phases": {
+  "preparation": {
+   "reactive": {
+    "heading": "Phase 1: Preparation",
+    "prompt_chars": 5273,
+    "chunks": [
+     {
+      "text": "- **ยืนยันความพร้อมก่อนลงมือ (ไม่แก้ไขระบบในขั้นนี้)**: เข้าถึง log ที่ต้องใช้ได้ครบ (Sysmon Operational และ Security log บน DC และ host ที่เกี่ยวข้อง), มีเครื่องมือเก็บหลักฐาน/live response พร้อมใช้ และมีผู้มีสิทธิ์ AD พร้อมดำเนินการ\n- ระบุ **DC ทั้งหมดในโดเมนและตัวที่รับงานแทนได้** และยืนยันว่ามี backup ของ AD (system state) ที่ทำ**ก่อน**ช่วงเวลาที่สงสัย เก็บแยกจากระบบที่โดน\n- เตรียม **ช่องทางสื่อสารนอกระบบ (out-of-band)** เพราะผู้โจมตีที่มี credential ของโดเมนอาจอ่านอีเมล/แชตภายในได้",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_common",
+      "threat_name": "OS Credential Dumping (Technique Defense Guide — ส่วนกลาง)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003"
+      ],
+      "match": "parent"
+     }
+    ],
+    "missing_techniques": [],
+    "partial_techniques": [
+     "T1003.001"
+    ],
+    "pool_size": 18,
+    "output": "| ขั้นตอน | การกระทำ | ผู้รับผิดชอบ |\n|---|---|---|\n| ยืนยันสิทธิ์เข้าถึงแหล่ง log | สำหรับ DC01 และ host ที่เกี่ยวข้องกับเหตุของ `CORP\\svc_backup` ให้ยืนยันว่าเข้าถึง Sysmon Operational และ Security log ได้ครบ โดยยังไม่ตรวจหรือวิเคราะห์ log ของเหตุนี้ | ผู้รับผิดชอบการเข้าถึง log |\n| ยืนยันความพร้อมของเครื่องมือเก็บหลักฐาน | สำหรับ DC01 ให้ยืนยันว่าเครื่องมือเก็บหลักฐานและ live response พร้อมใช้งาน | ทีมตอบสนองเหตุ |\n| ยืนยันความพร้อมของผู้มีสิทธิ์ AD | สำหรับโดเมนที่มี DC01 ให้ยืนยันว่ามีผู้มีสิทธิ์ AD พร้อมดำเนินการเมื่อจำเป็น | ผู้มีสิทธิ์ AD |\n| ยืนยัน DC ที่รับงานแทนได้ | สำหรับโดเมนของ DC01 ให้ระบุ DC ทั้งหมด และยืนยันว่ามี DC ตัวอื่นที่รับงานแทนได้ | ผู้ดูแล AD |\n| ยืนยัน backup ของ AD ที่มีอยู่ก่อนเหตุ | สำหรับโดเมนของ DC01 ให้ยืนยันว่ามี AD system state backup ที่ทำไว้ก่อนช่วงเวลาที่สงสัย และเก็บแยกจากระบบที่โดน | ผู้ดูแล AD |\n| ยืนยันช่องทางสื่อสารนอกระบบ | สำหรับการประสานงานเหตุที่เกี่ยวข้องกับ DC01 และ `CORP\\svc_backup` ให้ยืนยันว่ามีช่องทางสื่อสารแบบ out-of-band พร้อมใช้ | ทีมตอบสนองเหตุ |"
+   },
+   "proactive": {
+    "heading": "Part 1: Readiness & Asset Preparation",
+    "prompt_chars": 3669,
+    "chunks": [
+     {
+      "text": "- จัดทำ **inventory ระบบที่เก็บ credential material** (DC, member server, workstation) และ map บัญชี privileged กับจุดที่ credential ถูก cache — รู้ล่วงหน้าว่าจุดใดเสี่ยงถูก dump\n- ตั้ง **baseline ว่ากระบวนการและบัญชีใดควรเข้าถึง LSASS/SAM/NTDS/replication** ตามปกติ และเก็บรายการงานที่ได้รับอนุมัติ (change ticket, ตาราง backup) ไว้ให้ analyst เทียบตอนเกิดเหตุ",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_common",
+      "threat_name": "OS Credential Dumping (Technique Defense Guide — ส่วนกลาง)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "- จำกัดสิทธิ์ **Replicating Directory Changes / Changes-All / In Filtered Set** ให้เหลือเฉพาะบัญชี DC และบัญชี sync ที่จำเป็น (เช่น `MSOL_*`) พร้อมทำรายการบัญชีที่ได้รับอนุญาตไว้เทียบตอนเกิดเหตุ\n- เปิด audit \"Directory Service Access\" และ \"Directory Service Changes\" (ให้ DC บันทึก Event 4662 และ 5136) และตั้ง SACL บน domain object ให้บันทึกการแก้ไข ACL",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_006",
+      "threat_name": "DCSync (Technique Defense Guide)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003.006"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "- เปิด **RunAsPPL (LSA Protection)** บนทุกเครื่องรวมถึง DC และ **Credential Guard บน workstation/member server ที่รองรับ** (ไม่ใช้กับ DC), ลด interactive logon ของ admin บนเครื่องทั่วไป (กัน credential ตกค้างใน LSASS)",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_001",
+      "threat_name": "LSASS Memory (Technique Defense Guide)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003.001"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "**M1017 — User Training**\n\nLimit credential overlap across accounts and systems by training users and administrators not to use the same password for multiple accounts.",
+      "source_doc": "MITRE_ATTACK_Mitigations_T1003.001",
+      "threat_name": "LSASS Memory",
+      "doc_type": "mitre",
+      "technique_ids": [
+       "T1003.001"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "- ตรวจว่าไม่มีช่องโหว่ **HiveNightmare/SeriousSAM (CVE-2021-36934)** ที่ทำให้ผู้ใช้ทั่วไปอ่าน SAM/SECURITY/SYSTEM hive ได้: ติด patch, แก้ ACL ของ `%windir%\\system32\\config\\*` และ**ลบ shadow copy เก่า**ที่ยังมี hive สิทธิ์หลวมอยู่ (ACL ปกติของ Windows จำกัด hive เหล่านี้ไว้ที่ SYSTEM อยู่แล้ว)\n- ลด **cached logon count** บนเครื่องที่ไม่ต้องใช้งานนอกเครือข่าย — ผลกระทบ: โน้ตบุ๊กที่ออกนอกเครือข่ายจะล็อกอินด้วยบัญชีโดเมนไม่ได้ถ้าตั้งเป็น 0 (ใช้ 1–2 สำหรับโน้ตบุ๊ก) และไม่เกี่ยวกับ DC ซึ่งไม่ใช้ cached logon",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_registry",
+      "threat_name": "Security Account Manager / LSA Secrets / Cached Domain Credentials (Technique Defense Guide)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003.002",
+       "T1003.004",
+       "T1003.005"
+      ],
+      "match": "specific"
+     }
+    ],
+    "missing_techniques": [],
+    "partial_techniques": [],
+    "pool_size": 102
+   }
+  },
+  "detection_analysis": {
+   "reactive": {
+    "heading": "Phase 2: Detection & Analysis",
+    "prompt_chars": 7862,
+    "chunks": [
+     {
+      "text": "- เฝ้า **Sysmon Event ID 10 (ProcessAccess)** ที่ target `lsass.exe` ด้วย GrantedAccess ผิดปกติ (เช่น 0x1010/0x1410) — เทียบกับ baseline process ที่ควรแตะ LSASS\n- ตรวจ **process ต้นทางที่เปิด LSASS**: command line และ parent process จาก Sysmon Event ID 1 หรือ Security Event 4688 (เช่น `rundll32.exe comsvcs.dll, MiniDump <pid> <file> full` หรือ `procdump -ma lsass.exe`) และการโหลด `comsvcs.dll` จาก Sysmon Event ID 7\n- หา **ไฟล์ dump ที่ถูกสร้าง**: Sysmon Event ID 11 (FileCreate) ไฟล์ `.dmp` ใน temp/staging directory — ถ้าพบให้ถือว่า credential ในหน่วยความจำหลุดแล้ว และตรวจต่อว่าไฟล์ถูกส่งออกนอกเครื่องหรือไม่\n- ไล่ **ต้นทางของบัญชีที่ใช้ dump**: Security Event 4624 ของบัญชีนั้นบนเครื่องที่โดน (Logon Type, IpAddress, WorkstationName) เพื่อหาว่าผู้โจมตีเข้ามาจากเครื่องไหน",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_001",
+      "threat_name": "LSASS Memory (Technique Defense Guide)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003.001"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "- **การเปิด LSASS ต้องใช้ SeDebugPrivilege หรือรันเป็น SYSTEM** — ตรวจว่าบัญชีที่ใช้ dump (SubjectUserName ใน Event 4688/Sysmon 1) ได้สิทธิ์นี้มาอย่างไร: Event 4672 ตอนล็อกอิน, เป็นสมาชิก local Administrators บนเครื่องนั้นตามหน้าที่หรือไม่ (บัญชี service/backup ปกติไม่ควรเป็น admin บน DC)\n- ถ้า process รันเป็น SYSTEM ให้หาว่าผู้โจมตียกระดับสิทธิ์ผ่านอะไร: service ใหม่ (Event 7045/4697), scheduled task (4698), PsExec/remote service จากเครื่องอื่น (4624 Logon Type 3 ตามด้วย 7045)\n- ถ้าบัญชีถูกเพิ่มเข้ากลุ่มสิทธิ์สูงก่อนเหตุ (Event 4728/4732/4756) ให้ไล่ต่อว่าใครเป็นคนเพิ่ม — บัญชีนั้นก็อยู่ในมือผู้โจมตีด้วย",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_001",
+      "threat_name": "LSASS Memory (Technique Defense Guide)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003.001"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "- **ตัดสินขอบเขตก่อนส่งต่อ containment**: ถ้าพบหลักฐาน NTDS/DCSync หรือ dump เกิดบน DC ให้ถือว่า **ทุก credential ในโดเมนหลุด** (รวม krbtgt) → ยกระดับเป็น domain compromise; ถ้าเป็น dump บน host เดียว blast radius = เฉพาะบัญชีที่เคยล็อกอินเครื่องนั้น\n- ตรวจ **lateral movement** ด้วย credential ที่อาจหลุด: Event 4624 Logon Type 3/9/10 ของบัญชีเหล่านั้นบนเครื่องอื่น, Event 4648 (explicit credentials) และ 4769 ที่ผิดปกติ — สรุปรายชื่อ host และบัญชีที่ได้รับผลกระทบพร้อม timeline",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_common",
+      "threat_name": "OS Credential Dumping (Technique Defense Guide — ส่วนกลาง)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003"
+      ],
+      "match": "parent"
+     },
+     {
+      "text": "- **ถามเสมอว่าผู้โจมตีได้สิทธิ์ที่ใช้ dump มาจากไหน** — ทุก variant ต้องมีสิทธิ์สูงก่อน ถ้าไม่หาต้นทางของสิทธิ์ ผู้โจมตีจะกลับมาด้วยช่องทางเดิมหลัง reset\n- ตรวจ **Event 4672 (special privileges assigned)** ของบัญชีที่ใช้ dump ว่าได้สิทธิ์อย่าง SeDebugPrivilege/SeBackupPrivilege ตอนไหน, การเปลี่ยน group membership ของบัญชีนั้น (Event 4728/4732/4756 เพิ่มเข้า Domain Admins/Administrators/Backup Operators) และการยกระดับสิทธิ์บนเครื่อง (service ใหม่ Event 7045/4697, scheduled task 4698)\n- **เทียบกับงานที่ได้รับอนุมัติ**: บัญชีนี้ควรมีสิทธิ์นี้ตามหน้าที่ไหม และมี change ticket/ตารางงานรองรับกิจกรรมนี้หรือไม่ — ถ้ามีงานรองรับจริงให้บันทึกเป็น false positive พร้อมหลักฐาน ไม่ใช่ปิดเคสเงียบๆ",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_common",
+      "threat_name": "OS Credential Dumping (Technique Defense Guide — ส่วนกลาง)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003"
+      ],
+      "match": "parent"
+     }
+    ],
+    "missing_techniques": [],
+    "partial_techniques": [],
+    "pool_size": 53,
+    "output": "| สิ่งที่ต้องตรวจสอบ | แหล่งข้อมูล/log | สิ่งที่บ่งชี้ |\n|---|---|---|\n| ยืนยัน process ที่เปิด LSASS และลำดับ parent process โดยตรวจ command line, parent process และ GrantedAccess เทียบกับ baseline | Sysmon Event ID 10 (ProcessAccess), Event ID 1 (Process Create), Event ID 7 (Image Load); หรือ Security Event ID 4688 | `rundll32.exe` เปิด `lsass.exe` ด้วย GrantedAccess `0x1010` เป็นพฤติกรรมผิดปกติตาม ALERT CONTEXT; command line เช่นการเรียก `comsvcs.dll, MiniDump` หรือ `procdump` และการโหลด `comsvcs.dll` ช่วยยืนยันวิธี dump และ process ต้นทาง |\n| ตรวจไฟล์ dump ที่เกิดขึ้นและว่ามีการส่งออกนอกเครื่องหรือไม่ | Sysmon Event ID 11 (FileCreate); log การส่งออกหรือโอนย้ายข้อมูลที่มีอยู่ | พบ `C:\\Windows\\Temp\\lsass.dmp` สนับสนุนว่ามีการสร้าง dump; ให้ถือว่า credential ในหน่วยความจำหลุดแล้ว และตรวจว่ามีหลักฐานไฟล์ถูกส่งออกจาก DC01 หรือไม่ |\n| ระบุต้นทางการล็อกอินของบัญชีที่ใช้ก่อเหตุ | Security Event ID 4624 บน DC01 ของ `CORP\\svc_backup` | Logon Type, `IpAddress` และ `WorkstationName` ระบุเครื่องหรือ IP ต้นทางและชนิดการล็อกอินที่สัมพันธ์กับเหตุ |\n| ไล่ที่มาของสิทธิ์สูงที่ใช้เปิด LSASS และตรวจว่ากิจกรรมได้รับอนุมัติหรือไม่ | Security Event ID 4672; Event ID 4728/4732/4756; Event ID 7045/4697 และ 4698; Event ID 4624 Logon Type 3; Event ID 4688 หรือ Sysmon Event ID 1; ข้อมูลสมาชิก local Administrators และ change ticket/ตารางงาน | ระบุว่าบัญชีได้สิทธิ์พิเศษหรือถูกเพิ่มเข้ากลุ่มสิทธิ์สูงเมื่อใดและโดยใคร รวมถึงตรวจ service, scheduled task หรือ remote service ที่อาจใช้ยกระดับสิทธิ์; พิจารณาว่า `svc_backup` ควรมีสิทธิ์ดังกล่าวตามหน้าที่หรือไม่ หากมีงานอนุมัติรองรับ ให้บันทึกเป็น false positive พร้อมหลักฐาน |\n| ตรวจการใช้ credential ที่อาจหลุดเพื่อเคลื่อนที่ไปยังเครื่องอื่น | Security Event ID 4624 Logon Type 3/9/10 บนเครื่องอื่น; Event ID 4648; Event ID 4769 | ระบุบัญชีและ host ที่เกี่ยวข้องกับการล็อกอินหรือการใช้ credential ที่ผิดปกติ แล้วจัดทำรายชื่อบัญชีและเครื่องที่ได้รับผลกระทบพร้อมเวลา |\n| ประเมินขอบเขตเหตุในระดับโดเมนและ host | ผล Sysmon Event ID 10/11 บน DC01 และหลักฐาน NTDS/DCSync ที่พบ | เนื่องจากมี LSASS dump บน Domain Controller ให้ถือว่าทุก credential ในโดเมนหลุด รวมถึง `krbtgt` และยกระดับเป็น domain compromise; อย่าจำกัดขอบเขตไว้เฉพาะ `svc_backup` หรือ DC01 |\n| จัดทำ timeline และสรุปขอบเขตเพื่อส่งต่อ Containment | Sysmon Event ID 10/11/1/7; Security Event ID 4624/4648/4672/4688/4698/4728/4732/4756/4769; System Event ID 7045 หรือ Security Event ID 4697 | เรียงเหตุการณ์ตั้งแต่การล็อกอินและการได้สิทธิ์ การเปิด LSASS และสร้าง dump จนถึงการใช้ credential บน host อื่น พร้อมระบุเวลา บัญชี host ต้นทาง/ปลายทาง และหลักฐานที่รองรับข้อสรุป domain compromise เพื่อส่งต่อให้ Containment |"
+   },
+   "proactive": {
+    "heading": "Part 2: Risk Assessment & Threat Hunting",
+    "prompt_chars": 4754,
+    "chunks": [
+     {
+      "text": "- เฝ้า **Sysmon Event ID 10 (ProcessAccess)** ที่ target `lsass.exe` ด้วย GrantedAccess ผิดปกติ (เช่น 0x1010/0x1410) — เทียบกับ baseline process ที่ควรแตะ LSASS\n- ตรวจ **process ต้นทางที่เปิด LSASS**: command line และ parent process จาก Sysmon Event ID 1 หรือ Security Event 4688 (เช่น `rundll32.exe comsvcs.dll, MiniDump <pid> <file> full` หรือ `procdump -ma lsass.exe`) และการโหลด `comsvcs.dll` จาก Sysmon Event ID 7\n- หา **ไฟล์ dump ที่ถูกสร้าง**: Sysmon Event ID 11 (FileCreate) ไฟล์ `.dmp` ใน temp/staging directory — ถ้าพบให้ถือว่า credential ในหน่วยความจำหลุดแล้ว และตรวจต่อว่าไฟล์ถูกส่งออกนอกเครื่องหรือไม่\n- ไล่ **ต้นทางของบัญชีที่ใช้ dump**: Security Event 4624 ของบัญชีนั้นบนเครื่องที่โดน (Logon Type, IpAddress, WorkstationName) เพื่อหาว่าผู้โจมตีเข้ามาจากเครื่องไหน",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_001",
+      "threat_name": "LSASS Memory (Technique Defense Guide)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003.001"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "- เฝ้า **Security Event 4662** บน DC ที่มี GUID ของ DS-Replication-Get-Changes (`1131f6aa-9c07-11d1-f79f-00c04fc2dcd2`), Get-Changes-All (`1131f6ad-9c07-11d1-f79f-00c04fc2dcd2`) หรือ In-Filtered-Set (`89e95b76-444d-4c62-991a-0facbeda640c`) จาก `SubjectUserName` ที่ **ไม่ใช่บัญชีเครื่องของ DC** และไม่อยู่ในรายการบัญชี sync ที่อนุญาต\n- Event 4662 ไม่มี IP ต้นทาง — เชื่อม `SubjectLogonId` กับ Event 4624 บน DC เดียวกันเพื่อหา IpAddress/WorkstationName ของเครื่องต้นทาง และยืนยันด้วย network log ว่ามี RPC/DRSUAPI จาก IP ที่ไม่ใช่ DC",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_006",
+      "threat_name": "DCSync (Technique Defense Guide)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003.006"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "**M1040 — Behavior Prevention on Endpoint**\n\nOn Windows 10, enable Attack Surface Reduction (ASR) rules to secure LSASS and prevent credential stealing.",
+      "source_doc": "MITRE_ATTACK_Mitigations_T1003.001",
+      "threat_name": "LSASS Memory",
+      "doc_type": "mitre",
+      "technique_ids": [
+       "T1003.001"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "- ตรวจ **การสร้าง/คัดลอก `ntds.dit`**: Event 4688/Sysmon 1 ของ `ntdsutil \"ac i ntds\" \"ifm\" \"create full <path>\"`, `vssadmin create shadow`, `wmic shadowcopy call create`, `esentutl /y` หรือการ copy จาก `\\\\?\\GLOBALROOT\\Device\\HarddiskVolumeShadowCopy*\\Windows\\NTDS\\ntds.dit`\n- ตรวจ Event 8222 (shadow copy created) และ Sysmon 11 ของไฟล์ `ntds.dit` และ hive `SYSTEM` ในโฟลเดอร์ที่ไม่ใช่ปกติ (ต้องได้ SYSTEM hive ด้วยจึงถอด hash ได้)",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_003",
+      "threat_name": "NTDS (Technique Defense Guide)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003.003"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "- ตรวจการเข้าถึง/สำเนา **SAM, SECURITY, SYSTEM hive**: คำสั่ง `reg save hklm\\sam|security|system` (Event 4688/Sysmon 1), การอ่าน hive จาก shadow copy (`\\\\?\\GLOBALROOT\\Device\\HarddiskVolumeShadowCopy*`) และไฟล์ hive ที่ถูกสร้างใน temp (Sysmon 11)\n- ตรวจการอ่าน DPAPI/LSA secrets ผิดปกติ และเครื่องมือเช่น `secretsdump`/`mimikatz lsadump::sam|secrets|cache`",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_registry",
+      "threat_name": "Security Account Manager / LSA Secrets / Cached Domain Credentials (Technique Defense Guide)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003.002",
+       "T1003.004",
+       "T1003.005"
+      ],
+      "match": "specific"
+     }
+    ],
+    "missing_techniques": [],
+    "partial_techniques": [],
+    "pool_size": 60
+   }
+  },
+  "containment": {
+   "reactive": {
+    "heading": "Phase 3: Containment",
+    "prompt_chars": 9236,
+    "chunks": [
+     {
+      "text": "- เก็บ **หลักฐานบนเครื่องที่ LSASS ถูก dump** ก่อนแก้ไขระบบ: memory image ของเครื่อง, Sysmon EID 1/7/10/11, Security log 4624/4672/4688 และ**ไฟล์ dump (.dmp)** พร้อม hash ตาม chain of custody — สถานะบางส่วนอยู่ในหน่วยความจำ หายหลัง reboot\n- **หยุด process ที่ใช้ dump** (เช่น rundll32/procdump ที่เปิด LSASS) หลังเก็บ memory แล้ว และกันไฟล์ dump ไม่ให้ถูกส่งออก (บล็อก outbound จากเครื่องนั้น)",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_001",
+      "threat_name": "LSASS Memory (Technique Defense Guide)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003.001"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "> ทำตามขอบเขตที่ได้จาก Detection & Analysis (host เดียว หรือ domain compromise) — การ reset รหัสผ่าน/krbtgt อยู่ใน Eradication\n1. **หยุด process ที่ใช้ dump** หลังเก็บ memory แล้ว (เช่น rundll32 ที่โหลด comsvcs.dll MiniDump, procdump):\n   ```powershell\n   Stop-Process -Id <PID ของ process ที่เปิด lsass.exe ตาม Sysmon Event 10> -Force\n   ```\n2. **Isolate เครื่องที่ถูก compromise** จาก network: ปิด network adapter หรือ ย้ายเข้า VLAN กักกัน — ถ้าเครื่องเป็น **Domain Controller** ให้ยืนยันก่อนว่ามี DC ตัวอื่นรับการยืนยันตัวตนแทนได้ (การตัด DC ทำให้ผู้ใช้ที่พึ่ง DC ตัวนั้นล็อกอินไม่ได้)\n3. **Disable account** ที่ถูก dump โดยเฉพาะ privileged account และ service account ที่ไม่จำเป็นต้องใช้ระหว่างเหตุ: `Disable-ADAccount -Identity <account>`\n4. **Force logoff** session ของ compromised account ทุก session\n5. **Revoke Kerberos TGT** ทั้งหมดสำหรับ compromised account: `klist purge` บนทุกเครื่อง\n6. **Block SMB outbound** จากเครื่องที่ถูก compromise เพื่อหยุดการนำ hash ไปใช้ต่อ (Pass-the-Hash): `netsh advfirewall firewall add rule name=\"Block SMB Out\" dir=out action=block protocol=TCP remoteport=445`",
+      "source_doc": "Credential_Dumping_IR_Playbook_v1",
+      "threat_name": "Credential Dumping",
+      "doc_type": "playbook",
+      "technique_ids": [
+       "T1003.001",
+       "T1078",
+       "T1550.002"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "- เก็บหลักฐาน**ก่อน**แก้ไขระบบ: ทำ **memory dump** ของเครื่องที่ถูก compromise: `winpmem_mini.exe -o C:\\evidence\\memory.dmp`\n- Export **Sysmon log** ช่วง incident (Event ID 1/10/11): `wevtutil epl \"Microsoft-Windows-Sysmon/Operational\" C:\\evidence\\sysmon.evtx`\n- เก็บ **Security Event Log** (Event 4624, 4625, 4648, 4662, 4672): `wevtutil epl Security C:\\evidence\\security.evtx`\n- Hash ทุก evidence file และบันทึกใน chain of custody document\n- เก็บ **dump file** (ถ้าพบ) พร้อม hash เพื่อ analyze offline",
+      "source_doc": "Credential_Dumping_IR_Playbook_v1",
+      "threat_name": "Credential Dumping",
+      "doc_type": "playbook",
+      "technique_ids": [
+       "T1003.001",
+       "T1078",
+       "T1550.002"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "- **Isolate host ที่โดน** (ปิด network adapter หรือย้ายเข้า VLAN กักกัน) — ถ้าเป็น **DC**: ยืนยันก่อนว่ามี DC ตัวอื่นรับการยืนยันตัวตนแทนได้ เพราะการตัด DC ทำให้ผู้ใช้ที่พึ่ง DC ตัวนั้นล็อกอินไม่ได้ และ DC ที่ถูกตัดจะไม่ได้รับค่า krbtgt ใหม่ตอน reset\n- LSASS เปิดเผยบัญชีที่เคยล็อกอิน/service ที่รันบน host — ถือว่าบัญชีเหล่านั้นหลุดทั้งหมด ไม่ใช่แค่บัญชีที่ใช้ dump: disable หรือลดสิทธิ์ทันที เริ่มจาก**บัญชี privileged** (domain admin, service account สิทธิ์สูง) ดึงรายชื่อจาก Event 4624 บนเครื่องนั้นย้อนหลังตั้งแต่ reboot ล่าสุด การ reset รหัสผ่านทำใน Eradication",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_001",
+      "threat_name": "LSASS Memory (Technique Defense Guide)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003.001"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "- **เลือกมาตรการตามขอบเขตที่ได้จาก Detection & Analysis** (host เดียว vs domain compromise) — ไม่ประเมินขอบเขตใหม่ในขั้นนี้\n- **เก็บหลักฐานก่อนแก้ไขระบบเสมอ** และ hash ตาม chain of custody — หลักฐานที่ต้องเก็บต่างกันตาม variant (ดู Sub ของ sub-technique นั้น): เก็บจาก **เครื่องที่ผู้โจมตีรันเครื่องมือจริง** ซึ่งไม่จำเป็นต้องเป็นเครื่องใน alert เสมอไป\n- **ตัด follow-on ที่เป็นเป้าหมายจริง**: hash/secret ที่ dump ได้จะถูกเอาไปใช้เป็น Use Alternate Authentication Material (T1550 — Pass-the-Hash / Ticket) — disable บัญชีที่ใช้ dump และบัญชีที่หลุด, force logoff และ revoke session/Kerberos ticket ที่ปลายทาง ไม่ใช่แค่ล้างเครื่องมือ dump",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_common",
+      "threat_name": "OS Credential Dumping (Technique Defense Guide — ส่วนกลาง)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003"
+      ],
+      "match": "parent"
+     }
+    ],
+    "missing_techniques": [],
+    "partial_techniques": [],
+    "pool_size": 63,
+    "output": "| ขั้นตอน | คำสั่ง/การกระทำ | ความเสี่ยง |\n|---|---|---|\n| short-term — เก็บหลักฐานก่อนเปลี่ยนแปลง DC01 | เก็บ memory image และไฟล์ `C:\\Windows\\Temp\\lsass.dmp` ที่พบ พร้อมคำนวณ hash และบันทึก chain of custody; export Sysmon Event ID 1/7/10/11 และ Security Event ID 4624/4625/4648/4662/4672/4688 จาก DC01 | การเก็บ memory อาจใช้ทรัพยากรและทำให้เครื่องทำงานช้าชั่วคราว; การจัดการไฟล์หลักฐานผิดพลาดอาจกระทบความน่าเชื่อถือของหลักฐาน |\n| short-term — หยุด process ที่เปิด LSASS | หยุด `rundll32.exe` ที่ระบุจาก Sysmon Event ID 10 หลังเก็บ memory image แล้ว | หาก process ยังทำงานที่ชอบด้วยเหตุผลอื่น อาจทำให้งานนั้นหยุดชะงัก |\n| short-term — แยก DC01 ออกจากเครือข่าย | แยก DC01 ด้วยการปิด network adapter หรือย้ายเข้า VLAN กักกัน โดยก่อนแยกให้ยืนยันว่ามี DC ตัวอื่นรับคำขอยืนยันตัวตนแทนได้ | ผู้ใช้หรือระบบที่ยังพึ่ง DC01 อาจยืนยันตัวตนไม่ได้; การแยกโดยไม่มี DC สำรองรับงานอาจกระทบบริการโดเมน |\n| short-term — ปิดบัญชีที่ถูกเปิดเผย | Disable `CORP\\svc_backup` และบัญชีอื่นที่ Detection & Analysis ระบุว่าข้อมูลรับรองอาจอยู่ใน LSASS ของเครื่องนี้ ตามขอบเขตที่ประเมินไว้แล้ว | งานสำรองข้อมูลหรือบริการที่ใช้บัญชีเหล่านี้อาจหยุดทำงาน |\n| short-term — บังคับออกจากระบบของบัญชีที่ถูกเปิดเผย | บังคับ logoff ทุก session ของบัญชีที่ได้รับผลกระทบ | session และงานที่กำลังทำอยู่ภายใต้บัญชีเหล่านั้นจะถูกตัด |\n| short-term — เพิกถอน session และ Kerberos ticket | เพิกถอน session และ Kerberos TGT ของบัญชีที่ได้รับผลกระทบบนเครื่องปลายทางที่เกี่ยวข้อง | การเชื่อมต่อหรือบริการที่ใช้ session และ ticket เหล่านั้นอาจต้องเริ่มการเชื่อมต่อใหม่ |\n| short-term — บล็อกช่องทางส่งออกไฟล์ dump | บล็อก outbound จาก DC01 ผ่านช่องทางที่ตรวจพบหรือเกี่ยวข้องกับการส่งไฟล์ dump ออก | การส่งข้อมูลขาออกที่ชอบด้วยเหตุผลผ่านช่องทางเดียวกันอาจล่าช้าหรือใช้งานไม่ได้ |\n| short-term — บล็อก SMB outbound จาก DC01 | บล็อก SMB outbound เพื่อจำกัดการนำ hash ไปใช้ต่อผ่าน Pass-the-Hash | งานที่พึ่งพาการเชื่อมต่อ SMB ขาออก เช่น การเข้าถึงไฟล์หรือการถ่ายโอนข้อมูล อาจหยุดชะงัก |\n| long-term — เพิ่มการเฝ้าระวังชั่วคราวระหว่างสอบสวน | เฝ้าระวังการเข้าถึง LSASS การสร้างหรือส่งออกไฟล์ dump และการใช้บัญชีที่ได้รับผลกระทบ เพื่อแจ้งเตือนกิจกรรมซ้ำระหว่างที่ยังสอบสวน | ปริมาณการแจ้งเตือนและภาระงานของผู้เฝ้าระวังอาจเพิ่มขึ้น |"
+   },
+   "proactive": {
+    "heading": "Part 3: Immediate Hardening",
+    "prompt_chars": 2921,
+    "chunks": [
+     {
+      "text": "- **ทำได้ทันทีภายใน 24 ชม. เมื่อได้ข่าวกรอง (ยังไม่ถูกโจมตี)**: บล็อก IoC ที่เกี่ยวกับการ dump/DCSync ในข่าว (IP ต้นทางที่ firewall, hostname/domain ที่ DNS/proxy) และเพิ่มเข้า watchlist ของ SIEM\n- **ตรวจสิทธิ์ replication ทันที**: ดึงรายชื่อ principal ที่ถือ \"Replicating Directory Changes / All\" บน domain object — ถ้าพบบัญชีที่ไม่ใช่ DC ให้ถอนสิทธิ์และส่งต่อเป็น incident\n- **เปิดการมองเห็นก่อน**: เปิด audit policy \"Directory Service Access\" (ให้ DC บันทึก Event 4662) และยืนยันว่า Sysmon Event ID 10 ที่เล็ง `lsass.exe` ส่งเข้า SIEM จากทุก DC\n- **เปิด ASR rule \"Block credential stealing from lsass.exe\" ในโหมด audit ก่อน** เพื่อดูผลกระทบกับ process ที่ถูกต้อง แล้วค่อยสลับเป็น block",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_common",
+      "threat_name": "OS Credential Dumping (Technique Defense Guide — ส่วนกลาง)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "**M1040 — Behavior Prevention on Endpoint**\n\nOn Windows 10, enable Attack Surface Reduction (ASR) rules to secure LSASS and prevent credential stealing.",
+      "source_doc": "MITRE_ATTACK_Mitigations_T1003.001",
+      "threat_name": "LSASS Memory",
+      "doc_type": "mitre",
+      "technique_ids": [
+       "T1003.001"
+      ],
+      "match": "specific"
+     }
+    ],
+    "missing_techniques": [],
+    "partial_techniques": [],
+    "pool_size": 39
+   }
+  },
+  "eradication": {
+   "reactive": {
+    "heading": "Phase 4: Eradication",
+    "prompt_chars": 9714,
+    "chunks": [
+     {
+      "text": "- เปิด **LSASS เป็น Protected Process Light (RunAsPPL)** (M1025) บนทุกเครื่องรวมถึง DC (`HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa` → `RunAsPPL = 1`) และ **Credential Guard** (M1043) ผ่าน Group Policy บน workstation/member server ที่รองรับ (**ไม่ใช้กับ DC** — Microsoft ไม่แนะนำและไม่เพิ่มความปลอดภัยให้ DC): กันการอ่าน LSASS memory ตรงๆ ซึ่งเป็นวิธี dump logon credential ที่พบบ่อยสุด — Credential Guard ไม่ได้กันการ dump ทุกรูปแบบ\n- ปิด **WDigest** (`HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\WDigest` → `UseLogonCredential = 0`) และพิจารณาจำกัด NTLM (M1028) เพื่อลด credential ที่อ่านได้จาก LSASS\n- เปิด **Attack Surface Reduction rule \"Block credential stealing from the Windows local security authority subsystem (lsass.exe)\"** (M1040) และ application control (WDAC/AppLocker) กันเครื่องมือ dump (Mimikatz/procdump/comsvcs.dll MiniDump) ที่ระดับ execution\n- ติดตั้ง **Microsoft Defender for Identity** เพื่อตรวจจับ credential dumping/DCSync ระดับโดเมน",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_001",
+      "threat_name": "LSASS Memory (Technique Defense Guide)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003.001"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "> เดิมอยู่ใน Containment (long_term) — เป็นการเปลี่ยนค่าระบบถาวร จึงย้ายมา Eradication ตามกฎกลางใน api.py (ACTION_PHASE_RULES)\n> Sub hardening เดิม (RunAsPPL / Credential Guard / WDigest / Defender for Identity) ซ้ำกับ lsass_protection ใน T1003.001_lsass_memory_defense.md จึงรวมไปไว้ที่นั่น เหลือ LAPS ไว้ที่นี่\n- ย้าย privileged account เข้า **Protected Users Security Group** เพื่อบังคับ Kerberos และ block NTLM\n- ตรวจสอบและจำกัด **SeDebugPrivilege** ในทุก machine\n- Implement **Privileged Access Workstation (PAW)** สำหรับ admin account\n- ใช้ **LAPS (Local Administrator Password Solution)** เพื่อ randomize local admin password ทุกเครื่อง และทบทวน **local admin rights** ให้เหลือเท่าที่จำเป็น",
+      "source_doc": "Credential_Dumping_IR_Playbook_v1",
+      "threat_name": "Credential Dumping",
+      "doc_type": "playbook",
+      "technique_ids": [
+       "T1003.001",
+       "T1078",
+       "T1550.002"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "> รวม process_removal + persistence_removal เดิมไว้ Sub เดียว — เป็นงานลบสิ่งที่ผู้โจมตีทิ้งไว้เหมือนกัน (แยกกันทำให้กิน 2 ช่องใน top_k)\n- ลบ **เครื่องมือ dump ที่พบ** (เช่น mimikatz/wce/pwdump/procdump ที่ไม่ได้รับอนุญาต) และ **malware payload** จาก disk รวมถึง dump files (.dmp) ที่ยังหลงเหลือ หลังเก็บเป็นหลักฐานแล้ว:\n  ```powershell\n  Get-Process | Where-Object {$_.Name -match \"mimikatz|wce|pwdump\"} | Stop-Process -Force\n  ```\n- ลบ **scheduled task** ที่ถูกสร้างสำหรับ re-dump credential และตรวจ **registry Run keys** / **startup folder**:\n  ```powershell\n  Get-ScheduledTask | Where-Object {$_.Actions.Execute -match \"mimikatz|procdump|rundll32\"} | Unregister-ScheduledTask\n  reg query HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run\n  ```\n- Scan ด้วย **Windows Defender / EDR** offline scan เพื่อหาเครื่องมือหรือ payload ที่ผู้โจมตีทิ้งไว้",
+      "source_doc": "Credential_Dumping_IR_Playbook_v1",
+      "threat_name": "Credential Dumping",
+      "doc_type": "playbook",
+      "technique_ids": [
+       "T1003.001",
+       "T1078",
+       "T1550.002"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "- **Reset password ตามขอบเขต (ทำที่ phase นี้ที่เดียว)**: host เดียว → ทุก account ที่เคยล็อกอินเครื่องนั้น + service account บนเครื่อง; domain compromise (DCSync/NTDS หรือ dump บน DC) → privileged account, service account ทั้งชุด และ mass password reset\n- **Reset krbtgt account password 2 ครั้ง** (เพื่อ invalidate Kerberos ticket ทั้งหมด) เว้นระยะอย่างน้อยเท่า maximum ticket lifetime (ค่าเริ่มต้น 10 ชม.) และรอ replicate ครบทุก DC ก่อนรอบที่สอง:\n  ```powershell\n  Set-ADAccountPassword -Identity krbtgt -Reset -NewPassword (Read-Host -AsSecureString)\n  ```",
+      "source_doc": "Credential_Dumping_IR_Playbook_v1",
+      "threat_name": "Credential Dumping",
+      "doc_type": "playbook",
+      "technique_ids": [
+       "T1003.001",
+       "T1078",
+       "T1550.002"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "- **จำกัด local admin และทำ tiered admin model** (M1026): การ dump ทุก variant ต้องมีสิทธิ์สูงก่อน — บังคับ LAPS ให้รหัส local admin ต่างกันทุกเครื่อง, ห้าม domain admin ล็อกอิน workstation ทั่วไป (กันไม่ให้ hash สิทธิ์สูงไปนอนบนเครื่องเสี่ยง) และให้ admin ทำงานจาก Privileged Access Workstation (PAW)\n- ย้ายบัญชี privileged เข้า **Protected Users group**, ปิด delegation ที่ไม่จำเป็น และจำกัดผู้ถือ **SeDebugPrivilege/SeBackupPrivilege** ผ่าน GPO User Rights Assignment — ลดทั้ง credential ที่ถูก cache และมูลค่าของสิ่งที่ dump ได้\n- **ปิดช่องทางที่ได้สิทธิ์มา** ตามที่พบใน privilege_origin (ถอดบัญชีออกจากกลุ่มที่ถูกเพิ่ม, ลบ service/scheduled task ที่ใช้ยกระดับสิทธิ์)",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_common",
+      "threat_name": "OS Credential Dumping (Technique Defense Guide — ส่วนกลาง)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003"
+      ],
+      "match": "parent"
+     }
+    ],
+    "missing_techniques": [],
+    "partial_techniques": [],
+    "pool_size": 73,
+    "output": "| ขั้นตอน | รายละเอียด | เกณฑ์ยืนยันว่าสำเร็จ |\n|---|---|---|\n| ลบไฟล์ dump และสิ่งที่ผู้โจมตีทิ้งไว้ | หลังเก็บหลักฐานใน Phase 3 แล้ว ลบ `C:\\Windows\\Temp\\lsass.dmp` รวมถึงเครื่องมือ dump และ payload ที่ยืนยันว่าไม่ได้รับอนุญาตบน DC01 | ไม่พบไฟล์ dump, เครื่องมือ หรือ payload ที่ระบุว่าผู้โจมตีทิ้งไว้ในตำแหน่งที่ตรวจพบ |\n| ลบ persistence ที่เกี่ยวกับการ dump credential | ลบ scheduled task, registry Run key หรือ startup entry ที่ยืนยันว่าใช้เรียกเครื่องมือหรือทำ credential dump ซ้ำ | ไม่พบ persistence ที่ยืนยันว่าเกี่ยวข้องกับเหตุการณ์หลงเหลืออยู่ |\n| Reset credential ตามขอบเขตเหตุบน Domain Controller | Reset รหัสผ่าน `svc_backup`, privileged account, service account ทั้งชุด และดำเนิน mass password reset ตามขอบเขต domain compromise | การ reset ครอบคลุมบัญชีตามขอบเขตที่กำหนด และไม่มีบัญชีในขอบเขตที่ยังใช้ credential เดิม |\n| Reset รหัสผ่านบัญชี krbtgt สองครั้ง | Reset `krbtgt` สองครั้ง โดยเว้นอย่างน้อยเท่ากับ maximum ticket lifetime และรอให้การเปลี่ยนแปลง replicate ครบทุก DC ก่อน reset ครั้งที่สอง | ทำการ reset ครบสองครั้งตามช่วงเวลาที่กำหนด และยืนยัน replication ครบทุก DC ก่อนครั้งที่สอง |\n| เปิดใช้ LSA Protection บนทุกเครื่อง | กำหนด `RunAsPPL = 1` ที่ `HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa` บนทุกเครื่อง รวมถึง DC01; ไม่ใช้ Credential Guard บน DC | ตรวจสอบค่า RunAsPPL เป็น `1` บน DC01 และเครื่องอื่นในขอบเขต |\n| ปิดการเก็บ credential ผ่าน WDigest | กำหนด `UseLogonCredential = 0` ที่คีย์ WDigest บนเครื่องในขอบเขต | ตรวจสอบค่า `UseLogonCredential` เป็น `0` บนเครื่องในขอบเขต |\n| จำกัดการใช้ NTLM | จำกัด NTLM ตามนโยบายที่กำหนด เพื่อลด credential ที่อาจถูกอ่านจาก LSASS | นโยบายจำกัด NTLM มีผลกับเครื่องและบัญชีในขอบเขตที่กำหนด |\n| ปิดกั้นการขโมย credential จาก LSASS ด้วย ASR | เปิด Attack Surface Reduction rule “Block credential stealing from the Windows local security authority subsystem (lsass.exe)” บนเครื่องที่รองรับ | ตรวจสอบว่านโยบาย ASR ถูกเปิดใช้และมีผลกับเครื่องในขอบเขต |\n| ควบคุมการเรียกใช้เครื่องมือ dump | ใช้ WDAC หรือ AppLocker ป้องกันการเรียกใช้เครื่องมือ dump ที่ไม่อนุญาต เช่น procdump หรือเครื่องมือที่พบในเหตุการณ์ | นโยบาย application control มีผล และเครื่องมือ dump ที่ไม่ได้รับอนุญาตถูกป้องกันไม่ให้ทำงาน |\n| จำกัดสิทธิ์ที่ใช้เข้าถึง LSASS | ทบทวนและจำกัดผู้ถือ `SeDebugPrivilege` และ `SeBackupPrivilege` ผ่านนโยบายสิทธิ์ของผู้ใช้ให้เหลือเท่าที่จำเป็น ครอบคลุมทุกเครื่อง | รายชื่อผู้ถือสิทธิ์ได้รับการทบทวน และสิทธิ์ที่ไม่จำเป็นถูกถอนออกจากเครื่องในขอบเขต |\n| ลดการใช้บัญชี privileged นอกสภาพแวดล้อมที่ควบคุม | ย้ายบัญชี privileged เข้า Protected Users Security Group ตามความเหมาะสม และกำหนดให้ผู้ดูแลใช้ PAW; ห้ามใช้ Domain Admin กับ workstation ทั่วไป | บัญชีและแนวทางการใช้งาน privileged สอดคล้องกับนโยบายที่กำหนด |\n| ลดความเสี่ยงจาก local administrator | ใช้ LAPS เพื่อสุ่มรหัสผ่าน local administrator แยกกันทุกเครื่อง และทบทวน local administrator rights ให้เหลือเท่าที่จำเป็น | รหัสผ่าน local administrator ถูกจัดการแยกตามเครื่อง และสิทธิ์ local administrator ที่ไม่จำเป็นถูกถอนออก |"
+   },
+   "proactive": {
+    "heading": "Part 4: Vulnerability Remediation & Hardening",
+    "prompt_chars": 4667,
+    "chunks": [
+     {
+      "text": "- เปิด **LSASS เป็น Protected Process Light (RunAsPPL)** (M1025) บนทุกเครื่องรวมถึง DC (`HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa` → `RunAsPPL = 1`) และ **Credential Guard** (M1043) ผ่าน Group Policy บน workstation/member server ที่รองรับ (**ไม่ใช้กับ DC** — Microsoft ไม่แนะนำและไม่เพิ่มความปลอดภัยให้ DC): กันการอ่าน LSASS memory ตรงๆ ซึ่งเป็นวิธี dump logon credential ที่พบบ่อยสุด — Credential Guard ไม่ได้กันการ dump ทุกรูปแบบ\n- ปิด **WDigest** (`HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecurityProviders\\WDigest` → `UseLogonCredential = 0`) และพิจารณาจำกัด NTLM (M1028) เพื่อลด credential ที่อ่านได้จาก LSASS\n- เปิด **Attack Surface Reduction rule \"Block credential stealing from the Windows local security authority subsystem (lsass.exe)\"** (M1040) และ application control (WDAC/AppLocker) กันเครื่องมือ dump (Mimikatz/procdump/comsvcs.dll MiniDump) ที่ระดับ execution\n- ติดตั้ง **Microsoft Defender for Identity** เพื่อตรวจจับ credential dumping/DCSync ระดับโดเมน",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_001",
+      "threat_name": "LSASS Memory (Technique Defense Guide)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003.001"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "**M1043 — Credential Access Protection**\n\nWith Windows 10, Microsoft implemented new protections called Credential Guard to protect the LSA secrets that can be used to obtain credentials through forms of credential dumping. It is not configured by default and has hardware and firmware system requirements. It also does not protect against all forms of credential dumping.",
+      "source_doc": "MITRE_ATTACK_Mitigations_T1003.001",
+      "threat_name": "LSASS Memory",
+      "doc_type": "mitre",
+      "technique_ids": [
+       "T1003.001"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "- **Audit และเพิกถอนสิทธิ์ replication** (\"Replicating Directory Changes\" + \"…All\" + \"…In Filtered Set\") ให้เหลือเฉพาะ **บัญชี DC และบัญชี sync ที่จำเป็น** (M1015) — บัญชี user/service ที่มีสิทธิ์นี้คือช่องทาง DCSync โดยตรง\n- ตรวจ **ACL ของ domain object และ AdminSDHolder** หา principal ที่ถูกเพิ่มสิทธิ์อย่างผิดปกติ (มักเป็น backdoor ที่ผู้โจมตีวางไว้) แล้วลบทิ้ง และถอดบัญชีที่ถูกเพิ่มเข้ากลุ่มสิทธิ์สูงออก\n- ล้างเครื่องมือและไฟล์ hash บนเครื่องต้นทาง",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_006",
+      "threat_name": "DCSync (Technique Defense Guide)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003.006"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "- **จำกัด local admin และทำ tiered admin model** (M1026): การ dump ทุก variant ต้องมีสิทธิ์สูงก่อน — บังคับ LAPS ให้รหัส local admin ต่างกันทุกเครื่อง, ห้าม domain admin ล็อกอิน workstation ทั่วไป (กันไม่ให้ hash สิทธิ์สูงไปนอนบนเครื่องเสี่ยง) และให้ admin ทำงานจาก Privileged Access Workstation (PAW)\n- ย้ายบัญชี privileged เข้า **Protected Users group**, ปิด delegation ที่ไม่จำเป็น และจำกัดผู้ถือ **SeDebugPrivilege/SeBackupPrivilege** ผ่าน GPO User Rights Assignment — ลดทั้ง credential ที่ถูก cache และมูลค่าของสิ่งที่ dump ได้\n- **ปิดช่องทางที่ได้สิทธิ์มา** ตามที่พบใน privilege_origin (ถอดบัญชีออกจากกลุ่มที่ถูกเพิ่ม, ลบ service/scheduled task ที่ใช้ยกระดับสิทธิ์)",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_common",
+      "threat_name": "OS Credential Dumping (Technique Defense Guide — ส่วนกลาง)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "**M1028 — Operating System Configuration**\n\nConsider disabling or restricting NTLM. Consider disabling WDigest authentication.",
+      "source_doc": "MITRE_ATTACK_Mitigations_T1003.001",
+      "threat_name": "LSASS Memory",
+      "doc_type": "mitre",
+      "technique_ids": [
+       "T1003.001"
+      ],
+      "match": "specific"
+     }
+    ],
+    "missing_techniques": [],
+    "partial_techniques": [],
+    "pool_size": 168
+   }
+  },
+  "recovery": {
+   "reactive": {
+    "heading": "Phase 5: Recovery",
+    "prompt_chars": 8683,
+    "chunks": [
+     {
+      "text": "- บันทึก **credential ทั้งหมดที่ถูก rotate** (user, service account, krbtgt) ลง incident ticket พร้อมเวลา\n- ยืนยันกับ **Forensic Analyst** ว่าหลักฐาน (memory dump, log) ถูกเก็บและ hash ครบตาม chain of custody ก่อนปิดเคส\n- ส่งต่อ **Credential Guard / LAPS rollout ที่ยังไม่ครบทุกเครื่อง** เป็น follow-up item พร้อมกำหนดเวลา",
+      "source_doc": "Credential_Dumping_IR_Playbook_v1",
+      "threat_name": "Credential Dumping",
+      "doc_type": "playbook",
+      "technique_ids": [
+       "T1003.001",
+       "T1078",
+       "T1550.002"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "- **ถ้าเครื่องที่ LSASS ถูก dump เป็น DC**: ผู้โจมตีรันโค้ดด้วยสิทธิ์สูงบน DC แล้ว จึงอาจวาง backdoor ใน AD ได้ (สิทธิ์ replication, AdminSDHolder, GPO) — อย่าคืน DC เดิมด้วย offline scan อย่างเดียว ให้ promote DC ใหม่จาก media สะอาด แล้ว demote/ลบ DC เดิมพร้อม metadata cleanup (ตัดสินใจและทำที่ phase นี้ phase เดียว)\n- **เครื่องทั่วไป**: reimage หรือคืนเครือข่ายหลังผ่าน offline scan ด้วย EDR/AV และยืนยันว่า RunAsPPL/Credential Guard ทำงานก่อนคืนเครือข่าย",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_001",
+      "threat_name": "LSASS Memory (Technique Defense Guide)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003.001"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "- เฝ้าระวัง **Sysmon Event ID 10** (LSASS access) และ **Event 4672** ต่ออีกอย่างน้อย 14 วันหลังปิดเคส (มัลแวร์ตระกูลนี้มักกลับมาลองซ้ำ)\n- ยืนยันว่า **Kerberos ticket เก่าทั้งหมดถูก invalidate จริง**: ทดสอบว่า golden ticket เดิม (ถ้ามี) ใช้ไม่ได้แล้ว\n- เฝ้า **การใช้ credential เดิมหลังเวลาที่ reset** (Event 4624/4625 ด้วยบัญชีที่ rotate แล้ว, Logon Type 9) เพื่อยืนยันว่า credential ที่หลุดใช้ไม่ได้แล้ว\n- ทดสอบ login จริงของบัญชีที่ reset password เพื่อยืนยันว่าใช้งานได้ปกติ",
+      "source_doc": "Credential_Dumping_IR_Playbook_v1",
+      "threat_name": "Credential Dumping",
+      "doc_type": "playbook",
+      "technique_ids": [
+       "T1003.001",
+       "T1078",
+       "T1550.002"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "- **คืนสิทธิ์บัญชีทีละขั้น** หลังยืนยันว่า RunAsPPL เปิดแล้ว (และ Credential Guard บนเครื่องที่ไม่ใช่ DC) และ **WDigest ถูกปิด** (`UseLogonCredential=0`) บนเครื่องที่เกี่ยวข้องแล้วเท่านั้น\n- **ยืนยัน (ไม่ทำซ้ำ) ว่าการ reset ใน Eradication สำเร็จ**: krbtgt ครบ 2 ครั้งและ replicate ไปทุก Domain Controller ก่อนประกาศว่าปิดเคส (`repadmin /replsummary`)\n- **ถ้าเครื่องที่โดนเป็น DC**: อย่าคืน DC เดิมด้วย offline scan อย่างเดียว — promote DC ใหม่จาก media สะอาด แล้ว demote/ลบ DC เดิมพร้อม metadata cleanup; **เครื่องทั่วไป**: reimage หรือคืนเครือข่ายหลังผ่าน offline scan (EDR/AV) ยืนยันสะอาด\n- แจ้ง **Application Owner / CISO** ว่าระบบกลับมาปกติ พร้อมระบุ credential ชุดใดถูก rotate ไปแล้วบ้าง",
+      "source_doc": "Credential_Dumping_IR_Playbook_v1",
+      "threat_name": "Credential Dumping",
+      "doc_type": "playbook",
+      "technique_ids": [
+       "T1003.001",
+       "T1078",
+       "T1550.002"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "- ตั้ง detection บน **การเข้าถึง LSASS ที่น่าสงสัย** (Sysmon EID 10 handle ไป lsass.exe จาก process แปลก), การโหลด comsvcs.dll และการรันเครื่องมือ dump — ส่งเข้า SIEM เป็น baseline",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_001",
+      "threat_name": "LSASS Memory (Technique Defense Guide)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003.001"
+      ],
+      "match": "specific"
+     }
+    ],
+    "missing_techniques": [],
+    "partial_techniques": [],
+    "pool_size": 64,
+    "output": "| ขั้นตอน | รายละเอียด | ผู้ตรวจสอบ/อนุมัติ |\n|---|---|---|\n| ทดแทน DC01 ด้วย Domain Controller ที่สะอาด | Promote DC ใหม่จาก media ที่สะอาด แล้ว demote/ลบ DC01 เดิมพร้อมทำ metadata cleanup; คืนบริการและการใช้งานเครือข่ายผ่าน DC ใหม่ ไม่คืน DC01 เดิมด้วยการสแกนอย่างเดียว | ผู้ดูแล AD / Incident Commander |\n| ยืนยันมาตรการป้องกันก่อนคืนสิทธิ์บัญชี | ตรวจยืนยันว่า RunAsPPL ทำงานบน DC และ WDigest ถูกปิด (`UseLogonCredential=0`) บนเครื่องที่เกี่ยวข้องแล้ว โดยไม่ใช้ Credential Guard บน DC | ผู้ดูแล AD / SOC Lead |\n| ทยอยคืนสิทธิ์และการใช้งานบัญชี | หลังผ่านการยืนยันมาตรการข้างต้น ให้คืนสิทธิ์บัญชีที่ได้รับผลกระทบเป็นลำดับ และทดสอบว่าบัญชีที่ reset แล้ว login ด้วย credential ปัจจุบันได้ตามปกติ โดยไม่ reset credential ซ้ำ | ผู้ดูแล AD / Application Owner |\n| ยืนยันผลการ reset krbtgt และการ replicate | ตรวจยืนยันว่าการ reset krbtgt ที่ทำใน Eradication ครบ 2 ครั้ง และ replicate ไปยัง Domain Controller ทุกเครื่องแล้ว โดยใช้ผล `repadmin /replsummary` ประกอบ | ผู้ดูแล AD / Incident Commander |\n| ยืนยันว่า Kerberos ticket เก่าใช้ไม่ได้ | ทดสอบว่า golden ticket เดิมใช้ไม่ได้แล้ว หากมี และบันทึกผลการยืนยันการ invalidate ticket เก่า | ผู้ดูแล AD / SOC Lead |\n| เฝ้าระวังการใช้ credential เดิมหลัง reset | ตรวจ Event 4624/4625 รวมถึง Logon Type 9 เพื่อยืนยันว่าไม่มีการยืนยันตัวตนสำเร็จด้วย credential เดิมหลังเวลาที่ reset; ยกระดับเหตุหากพบการใช้งานสำเร็จ | SOC Analyst / SOC Lead |\n| เฝ้าระวังกิจกรรมที่เกี่ยวกับการ dump credential หลังปิดเคส | คง detection ใน SIEM สำหรับ Sysmon Event ID 10 ที่พบ process ผิดปกติเข้าถึง LSASS, การโหลด `comsvcs.dll` และการใช้เครื่องมือ dump พร้อมติดตาม Event ID 10 และ 4672 ต่ออย่างน้อย 14 วันหลังปิดเคส | SOC Analyst / SOC Lead |\n| บันทึก credential ที่ rotate ใน incident ticket | บันทึกบัญชีผู้ใช้ service account และ krbtgt ที่ถูก rotate พร้อมเวลาที่ดำเนินการ โดยไม่เปิดเผยค่า credential | Incident Commander / ผู้ดูแล AD |\n| แจ้งสถานะการคืนระบบและ credential ที่ rotate | แจ้ง Application Owner และ CISO เมื่อระบบกลับมาปกติ พร้อมระบุชุด credential ที่ถูก rotate แล้ว | Incident Commander |\n| ติดตามงานป้องกันที่ยังไม่ครบเป็น follow-up | บันทึก Credential Guard rollout สำหรับเครื่องที่ไม่ใช่ DC และ LAPS rollout ที่ยังไม่ครบเป็น follow-up item พร้อมกำหนดเวลา | SOC Lead / ผู้รับผิดชอบงาน follow-up |\n| ปิดเคสเมื่อผ่านเงื่อนไขครบ | ปิดเคสเมื่อ DC ใหม่เข้ารับงานและ DC01 เดิมถูก demote/ลบพร้อม metadata cleanup, ผลการยืนยัน credential และ ticket ผ่าน, krbtgt replicate ครบทุก DC และ Forensic Analyst ยืนยันว่าหลักฐานและ hash ครบตาม chain of custody; กำหนดผู้รับผิดชอบเฝ้าระวังหลังปิดเคสตามระยะเวลาข้างต้น | Incident Commander / Forensic Analyst / ผู้ดูแล AD |"
+   },
+   "proactive": {
+    "heading": "Part 5: Detection Rules & Monitoring",
+    "prompt_chars": 2843,
+    "chunks": [
+     {
+      "text": "- ตั้ง alert บน **Event 4662 ที่มี replication GUID** เมื่อ `SubjectUserName` ไม่ใช่บัญชีเครื่องของ DC หรือบัญชี sync ที่อนุญาต และ alert บน **Event 5136 ที่แก้ ACL ของ domain object** — เป็นทั้งลายเซ็นของ DCSync และของการวาง backdoor สิทธิ์ replication",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_006",
+      "threat_name": "DCSync (Technique Defense Guide)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003.006"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "- ตั้ง detection บน **การเข้าถึง LSASS ที่น่าสงสัย** (Sysmon EID 10 handle ไป lsass.exe จาก process แปลก), การโหลด comsvcs.dll และการรันเครื่องมือ dump — ส่งเข้า SIEM เป็น baseline",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_001",
+      "threat_name": "LSASS Memory (Technique Defense Guide)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003.001"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "- เฝ้า **การอ่าน registry secret และ shadow copy** ที่ผิดรูป (เช่น `reg save hklm\\sam`, การเรียก VSS นอกตารางเวลา backup) — ส่งเข้า SIEM เป็น baseline",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_registry",
+      "threat_name": "Security Account Manager / LSA Secrets / Cached Domain Credentials (Technique Defense Guide)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003.002",
+       "T1003.004",
+       "T1003.005"
+      ],
+      "match": "specific"
+     },
+     {
+      "text": "- เฝ้า **การเข้าถึง/สำเนา NTDS.dit และ VSS บน DC** และการสร้าง IFM/`ntdsutil` ที่ไม่ได้อยู่ในแผน — alert ทุกครั้งที่ไม่มี change ticket ตรงกัน",
+      "source_doc": "T1003_Technique_Defense_Guide_v2_003",
+      "threat_name": "NTDS (Technique Defense Guide)",
+      "doc_type": "defense",
+      "technique_ids": [
+       "T1003.003"
+      ],
+      "match": "specific"
+     }
+    ],
+    "missing_techniques": [],
+    "partial_techniques": [],
+    "pool_size": 56
+   }
+  }
+ }
+}

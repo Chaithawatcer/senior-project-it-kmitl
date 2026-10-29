@@ -49,5 +49,5 @@ Project/mitre_data/
 study/
 
 # รายงาน/ผลทดลองเปรียบเทียบ flow (reports/flow-compare) — เก็บไว้บนเครื่อง ไม่ขึ้น git
-# สรุปผลอยู่ใน HANDOFF.md §0.7 แล้ว
+# สรุปผลอยู่ใน HANDOFF.md หัวข้อ 0.7 แล้ว · ตัวเครื่องมือทดสอบอยู่ที่ tools/flow-compare/ (track) และเขียนผลลงที่นี่
 reports/
