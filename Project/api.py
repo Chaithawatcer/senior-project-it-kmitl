@@ -1252,7 +1252,6 @@ def assemble(req: AssembleRequest):
 
     if missing_at:
         parts += [
-            "> [!WARNING]",
             "> **⚠️ Knowledge Coverage Warning**",
             *[f"> ไม่พบขั้นตอนรองรับ technique: {t}{where(p)}" for t, p in missing_at.items()],
             "> เนื้อหาส่วนที่เกี่ยวข้องอาจไม่มีข้อมูลจริงรองรับ — ต้องผ่านการตรวจสอบโดย analyst",
@@ -1260,7 +1259,6 @@ def assemble(req: AssembleRequest):
         ]
     if partial_at:
         parts += [
-            "> [!WARNING]",
             "> **⚠️ Knowledge Coverage: ครอบคลุมบางส่วน**",
             *[f"> KB ไม่มีเนื้อหาเจาะจงของ technique: {t} ใช้แนวทางของ technique แม่แทน{where(p)}" for t, p in partial_at.items()],
             "> ต้องตรวจว่ามาตรการใช้กับ sub-technique นี้ได้จริงก่อนอนุมัติ",
@@ -1274,15 +1272,13 @@ def assemble(req: AssembleRequest):
     ]
     if script_warnings:
         parts += [
-            "> [!WARNING]",
             "> **⚠️ พบตัวอักษรภาษาอื่นปนในเนื้อหาที่ LLM เขียน** — ระบบไม่แก้ให้ ต้องตรวจและแก้ก่อนอนุมัติ",
             *[f"> - {w['section']}: `{w['text']}`" for w in script_warnings],
             "",
         ]
 
     parts += [
-        "> [!CAUTION]",
-        "> **สถานะ: DRAFT** — ยังไม่ผ่าน human review ห้ามนำไปใช้จริงก่อนได้รับการอนุมัติ",
+        "> ⚠️ **สถานะ: DRAFT** — ยังไม่ผ่าน human review ห้ามนำไปใช้จริงก่อนได้รับการอนุมัติ",
         "",
         # ฝั่งเชิงรุกไม่มี alert — หัวข้อ "Alert Context" จะทำให้เข้าใจผิดว่าเกิดเหตุแล้ว
         "## Threat Summary" if req.playbook_type == "proactive" else "## Alert Context",
