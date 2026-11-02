@@ -23,7 +23,7 @@ graph TD
     p1c --> rag
     p2c --> rag
 
-    rag["<b>[4] RAG Core</b> — ใช้ร่วมกันทั้งสองท่อ<br/>Knowledge Base 3 ส่วน → Ingestion pipeline → ChromaDB<br/>Retrieval: metadata filter + semantic similarity<br/>Generation: Gemini API · structured output · วนทีละ phase"]
+    rag["<b>[4] RAG Core</b> — ใช้ร่วมกันทั้งสองท่อ<br/>Knowledge Base 3 ส่วน → Ingestion pipeline → ChromaDB<br/>Retrieval: metadata filter + semantic similarity<br/>Generation: OpenAI API · structured output · วนทีละ phase"]
     out["<b>[5] Output &amp; Notification</b><br/>Playbook (Draft) + Escalation Matrix / IoC table<br/>แจ้งเตือนเข้า Microsoft Teams / LINE"]
     gate["<b>[6] Human Review Gate</b><br/>ตรวจสอบโดยนักวิเคราะห์ → Draft ➜ Approved<br/>ไม่มี auto-remediation ทุกกรณี"]
 
@@ -51,7 +51,7 @@ graph TD
 | 2 | Normalize → Central Schema, ประทับ t0–t1, ตรวจ dedup | Function/Code node |
 | 3 | สกัด observables (IP, hash, account, host) | Code node |
 | 4 | CTI enrichment — ตรวจชื่อเสียง IP/Hash | HTTP Request → VirusTotal, AbuseIPDB |
-| 5 | ประเมินความรุนแรงตามกรอบ NCSC (structured output) | LLM node → Gemini API |
+| 5 | ประเมินความรุนแรงตามกรอบ NCSC (structured output) | LLM node → OpenAI API |
 | 6 | สร้าง Escalation Matrix 3 ระดับชั้น | LLM node + template |
 | 7 | สร้าง playbook แบบวนทีละ phase: Containment → Eradication → Recovery — แต่ละรอบค้นคืนจาก ChromaDB ด้วย metadata filter (ประเภทภัยคุกคาม + phase) ร่วมกับ semantic similarity แล้วให้ LLM เรียบเรียงเฉพาะ phase นั้น | Loop + Vector query + LLM node |
 | 8 | รวม playbook, ตั้งสถานะ Draft, แจ้งเตือน, เข้าสู่ Review Gate | Merge → Notify → Wait/Approval |

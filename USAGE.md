@@ -16,11 +16,9 @@
 <repo root>/
 ├─ requirements.txt          Python dependencies
 ├─ ARCHITECTURE.md           สถาปัตยกรรมเป้าหมาย 6 layers
-├─ n8n-workflow.json         workflow เชิงรับเต็มเส้น (mock alert → ingest → CTI → NCSC → RAG playbook) — LLM: Gemini
-├─ n8n-workflow-openai.json  ตัวเดียวกันแต่เรียก OpenAI — สร้างด้วย gen_openai_workflows.py (ห้ามแก้ตรง)
+├─ n8n-workflow.json         workflow เชิงรับเต็มเส้น (mock alert → ingest → CTI → NCSC → RAG playbook) — LLM: OpenAI
 ├─ n8n-workflow-reactive-ingest.json  workflow แยก — Webhook จริง → /alerts/ingest
 ├─ n8n-workflow-proactive.json  workflow เชิงรุกเต็มเส้น (MISP + mock feed → dedup → RAG → notify)
-├─ n8n-workflow-proactive-openai.json  ตัวเดียวกันแต่เรียก OpenAI (สร้างด้วย gen_openai_workflows.py)
 └─ Project/
    ├─ central_schema.py      Central Schema ทั้ง 2 ท่อ: CaseRecord (เชิงรับ) + IntelRecord (เชิงรุก)
    ├─ 01_ingest.py           ตรวจกฎ KB (kb_lint.py) → chunk → embed → ChromaDB → พิมพ์ coverage (kb_coverage.py)
@@ -122,7 +120,7 @@ python -m uvicorn api:app --host 0.0.0.0 --port 8000
 1. เปิด n8n → เมนู ⋯ มุมขวาบน → **Import from File** → เลือก `n8n-workflow.json`
 2. แก้ค่าใน node ที่เรียก backend ให้ตรงกับที่ตั้งไว้ขั้นที่ 2 (header `X-API-Key`):
    `Ingest Alert`, `CTI Enrichment`, `Assess Severity`, `Get Sections`, `Retrieve Chunks`, `Assemble Playbook`, `Save Draft`
-3. node `Gemini Generate` → แก้ header `x-goog-api-key` จาก `Gemini-API` เป็น API key จริงจาก Google AI Studio
+3. node `OpenAI Generate` → แก้ header `Authorization` จาก `Bearer OPENAI-API` เป็น `Bearer <API key จริงจาก OpenAI>`
    (⚠️ คนละ header name กับ node อื่น — ห้าม copy header ของ node นี้ไปวาง node อื่น)
 4. กด **Execute Workflow** (Manual Trigger)
 
@@ -148,7 +146,7 @@ python -m uvicorn api:app --host 0.0.0.0 --port 8000
 1. Import `n8n-workflow-proactive.json` เข้า n8n
 2. แก้ header `X-API-Key` ในทุก node ที่เรียก backend (HTTP Request ที่ชี้ `host.docker.internal:8000` — เช่น `Ingest Intel`,
    `Get Sections`, `Retrieve Chunks`, `Assemble Playbook`, `Save Draft`, `Notify Messages`, `Enrich Hashes (VT)`, `Mark Processed`, `Reset Intel Store (DEV)`)
-3. node `Gemini Generate` → ใส่ Gemini key จริง (header `x-goog-api-key` เหมือน workflow หลัก)
+3. node `OpenAI Generate` → ใส่ OpenAI key จริง (header `Authorization` เหมือน workflow หลัก)
 4. กด **Execute Workflow** — ผลลัพธ์สุดท้ายอยู่ที่ node `Prepare Notifications`:
    `playbook_id` + `executive_message` (ผู้บริหาร — ไม่มีศัพท์เทคนิค/IoC) + `it_message` (ฝ่ายไอที — technique + IoC แบบ defang + ขั้นตอนถัดไป)
 
@@ -189,7 +187,7 @@ Manual Trigger
   │ → Retrieve Chunks       POST /retrieve         phase + technique + stances ["reactive","both"]
   │ → Rate Guard            หน่วงเวลากัน LLM rate limit
   │ → Build Prompt          fill_instruction + กฎกลาง + alert context + RAG chunks + ขั้นตอนของเฟสก่อนหน้า
-  │ → Gemini Generate       (OpenAI Generate ใน n8n-workflow-openai.json)
+  │ → OpenAI Generate
   │ → Extract Section       ดึงข้อความออกจาก response
   └────────────────────────────────────────────────┘
   → Aggregate Sections      รวม 5 phase + แนบผล CTI + Assess Severity
@@ -211,7 +209,7 @@ Manual Trigger → Reset Intel Store (DEV) → Mock CTI Feed ─────┤ 
   ┌─ Loop Over Items (ทีละ technique) ───────────────────────────────────┐
   │ → Get Sections          GET /template/sections?pipeline=proactive  5 sections (Part 1-5)
   │ → Split Out Sections → Retrieve Chunks   doc_types ["defense","mitre"] + stances ["proactive","both"]
-  │ → Rate Guard → Build Prompt (facts+IoCs+chunks) → Gemini Generate → Extract Section
+  │ → Rate Guard → Build Prompt (facts+IoCs+chunks) → OpenAI Generate → Extract Section
   │ → Aggregate Sections → Assemble Playbook → Save Draft
   │ → Notify Messages       POST /notify/messages   ข้อความผู้บริหาร + ข้อความฝ่ายไอที
   │ → Prepare Notifications → Render Markdown → Markdown to File → Mark Processed
@@ -321,7 +319,7 @@ curl.exe -X POST http://localhost:8000/retrieve `
 | n8n ต่อ API ไม่ได้ | uvicorn ผูกกับ `127.0.0.1` แทน `0.0.0.0` หรือ URL ไม่ตรงกับวิธีรัน n8n (ดูข้อ 4) |
 | `chunks: []` + `missing_techniques` เต็ม | technique ใน alert ไม่มีใน KB — พฤติกรรมนี้ตั้งใจ ไม่มี silent fallback ระบบจะแปะธง ⚠️ แทนการเดา |
 | retrieval คืนผลมั่วโดยไม่ error | เปลี่ยน embedding model หลัง ingest — ต้องใช้ตัวเดียวกันทั้ง `01_ingest.py` และ `api.py` แล้ว ingest ใหม่ |
-| Gemini ตอบ 429 | เพิ่มเวลาหน่วงใน node `Rate Guard` |
+| OpenAI ตอบ 429 | เพิ่มเวลาหน่วงใน node `Rate Guard` |
 
 ---
 

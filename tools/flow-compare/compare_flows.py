@@ -1,10 +1,9 @@
-"""Rebuild the exact prompts both workflows send to Gemini for one technique, phase by phase.
+"""Rebuild the exact prompts both workflows send to OpenAI for one technique, phase by phase.
 
 Runs the n8n `Build Prompt` Code nodes (reactive: n8n-workflow.json, proactive: n8n-workflow-proactive.json)
 with Node.js (run_build_prompt.js), fed by the same /retrieve logic and section definitions from api.py.
-If GEMINI_API_KEY is set, also runs each prompt through the same model/config as the `Gemini Generate` node.
-With LLM=openai (needs OPENAI_API_KEY, model from OPENAI_MODEL) the same prompts go to OpenAI Chat Completions
-instead, to compare generators on identical retrieval.
+If OPENAI_API_KEY is set, also runs each prompt through the same model/config as the `OpenAI Generate` node
+(OPENAI_MODEL and OPENAI_REASONING_EFFORT override them, to compare models on identical retrieval).
 
 Proactive input (env INTEL_SOURCE):
   misp (default) — POST {MISP_URL}/events/restSearch with the body of node `Fetch MISP Events` (minus `timestamp`)
@@ -16,8 +15,7 @@ Reactive input: node `Mock Wazuh Alert` when it carries TECH, otherwise the aler
 (env CASE picks another key of REACTIVE_ALERTS, e.g. CASE=T1110.001-rdp).
 
 usage:
-  MISP_URL=https://localhost MISP_API_KEY=... GEMINI_API_KEY=... python tools/flow-compare/compare_flows.py [out_dir]
-  LLM=openai OPENAI_API_KEY=... OPENAI_MODEL=gpt-4o-mini MISP_URL=... MISP_API_KEY=... python tools/flow-compare/compare_flows.py [out_dir]
+  MISP_URL=https://localhost MISP_API_KEY=... OPENAI_API_KEY=... python tools/flow-compare/compare_flows.py [out_dir]
   (default out_dir: reports/flow-compare/out; MISP TLS is not verified — local self-signed cert)
 """
 import copy, json, os, re, ssl, subprocess, sys, tempfile, time, urllib.request
@@ -395,56 +393,40 @@ def proactive_prompt(sec):
     return build_prompt("n8n-workflow-proactive.json", {"Loop Over Items": {"intel": intel}, "Split Out Sections": sec}, rag), rag
 
 
-# same model as node `Gemini Generate`; GEMINI_MODEL=gemini-flash-lite-latest reproduces the earlier runs
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.8-flash")
-
-
-def gemini(prompt, key):
-    body = json.dumps({"contents": [{"parts": [{"text": prompt}]}],
-                       "generationConfig": {"temperature": 0.2, "maxOutputTokens": 16000}}).encode()
-    req = urllib.request.Request(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
-        data=body, headers={"Content-Type": "application/json", "x-goog-api-key": key})
-    for attempt in range(4):  # free tier: 429 (rate limit) / 503 (overloaded) are temporary
-        try:
-            with urllib.request.urlopen(req, timeout=300) as r:
-                parts = json.load(r)["candidates"][0]["content"].get("parts", [])
-                return "".join(p.get("text", "") for p in parts if not p.get("thought"))
-        except urllib.error.HTTPError as e:
-            if e.code not in (429, 500, 503) or attempt == 3:
-                sys.exit(f"Gemini HTTP {e.code}: {e.read().decode(errors='replace')[:500]}")
-            print(f"  Gemini HTTP {e.code}, retry in {30 * (attempt + 1)} s")
-            time.sleep(30 * (attempt + 1))
+# same model and effort as node `OpenAI Generate`
+OPENAI_MODEL = os.environ.get("OPENAI_MODEL", "gpt-6-luna")
+OPENAI_REASONING_EFFORT = os.environ.get("OPENAI_REASONING_EFFORT", "medium")
 
 
 def openai_chat(prompt, key):
-    model = os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
-    payload = {"model": model, "messages": [{"role": "user", "content": prompt}]}
-    if model.startswith("gpt-4"):
-        payload.update(temperature=0.2, max_completion_tokens=4096)  # same as the Gemini Generate node
-    else:
-        # reasoning models (o*, gpt-5+): no custom temperature, and hidden reasoning counts against the
-        # token limit — 4096 can leave the visible answer empty
-        payload["max_completion_tokens"] = 16000
-        if os.environ.get("OPENAI_REASONING_EFFORT"):
-            payload["reasoning_effort"] = os.environ["OPENAI_REASONING_EFFORT"]
+    # hidden reasoning counts against the token limit — 4096 can leave the visible answer empty
+    payload = {"model": OPENAI_MODEL, "messages": [{"role": "user", "content": prompt}],
+               "max_completion_tokens": 16000, "reasoning_effort": OPENAI_REASONING_EFFORT}
     req = urllib.request.Request(
         "https://api.openai.com/v1/chat/completions", data=json.dumps(payload).encode(),
         headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
-    with urllib.request.urlopen(req, timeout=180) as r:
-        return json.load(r)["choices"][0]["message"]["content"]
+    for attempt in range(4):  # 429 (rate limit) / 5xx (overloaded) are temporary
+        try:
+            with urllib.request.urlopen(req, timeout=600) as r:  # same timeout as the node
+                return json.load(r)["choices"][0]["message"]["content"]
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 500, 502, 503) or attempt == 3:
+                sys.exit(f"OpenAI HTTP {e.code}: {e.read().decode(errors='replace')[:500]}")
+            print(f"  OpenAI HTTP {e.code}, retry in {30 * (attempt + 1)} s")
+            time.sleep(30 * (attempt + 1))
+        except (TimeoutError, urllib.error.URLError) as e:  # an overloaded model can also hang until the read timeout
+            if attempt == 3:
+                sys.exit(f"OpenAI {type(e).__name__}: {e}")
+            print(f"  OpenAI {type(e).__name__}, retry in {30 * (attempt + 1)} s")
+            time.sleep(30 * (attempt + 1))
 
 
-LLM = os.environ.get("LLM", "gemini")
-if LLM == "openai":
-    key, generate, model_name = os.environ.get("OPENAI_API_KEY"), openai_chat, os.environ.get("OPENAI_MODEL", "gpt-4o-mini")
-else:
-    key, generate, model_name = os.environ.get("GEMINI_API_KEY"), gemini, GEMINI_MODEL
-summary = {"llm": LLM, "model": model_name, "technique": TECH, "intel_source": INTEL_SOURCE, "misp_event_id": story.get("misp_event_id"),
+key, generate, model_name = os.environ.get("OPENAI_API_KEY"), openai_chat, OPENAI_MODEL
+summary = {"llm": "openai", "model": model_name, "technique": TECH, "intel_source": INTEL_SOURCE, "misp_event_id": story.get("misp_event_id"),
            "case_threat_name": case["threat_name"], "intel_threat_name": intel["threat_name"], "intel_query_name": intel.get("query_name"),
            "intel_facts": intel.get("facts"), "intel_iocs": intel.get("iocs"), "phases": {}}
 PHASES = os.environ.get("PHASES", "").split(",") if os.environ.get("PHASES") else None  # e.g. PHASES=recovery
-SIDES = os.environ.get("SIDES", "reactive,proactive").split(",")  # flows to send to Gemini
+SIDES = os.environ.get("SIDES", "reactive,proactive").split(",")  # flows to send to the LLM
 for rsec, psec in zip(api.SECTIONS, api.PROACTIVE_SECTIONS):
     ph = rsec["phase"]
     if PHASES and ph not in PHASES:
@@ -463,7 +445,7 @@ for rsec, psec in zip(api.SECTIONS, api.PROACTIVE_SECTIONS):
             text = generate(p, key)
             open(os.path.join(OUT, f"{ph}.{side}.output.md"), "w", encoding="utf-8").write(text)
             entry[side]["output"] = text
-            time.sleep(5)  # same spacing as the proactive Gemini batching
+            time.sleep(5)  # same spacing as node `Rate Guard`
     summary["phases"][ph] = entry
     print(ph, "reactive", len(rr["chunks"]), "chunks", len(rp), "chars | proactive", len(pr["chunks"]), "chunks", len(pp), "chars")
 

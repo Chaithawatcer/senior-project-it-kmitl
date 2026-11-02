@@ -156,23 +156,25 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
+        "url": "https://api.openai.com/v1/chat/completions",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
             {
-              "name": "x-goog-api-key",
-              "value": "Gemini-API"
+              "name": "Authorization",
+              "value": "Bearer OPENAI-API"
             }
           ]
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: $json.prompt }] }], generationConfig: { temperature: 0.2, maxOutputTokens: 16000 } }) }}",
-        "options": {}
+        "jsonBody": "={{ JSON.stringify({ model: 'gpt-6-luna', messages: [{ role: 'user', content: $json.prompt }], max_completion_tokens: 16000, reasoning_effort: 'medium' }) }}",
+        "options": {
+          "timeout": 600000
+        }
       },
       "id": "68154b1b-f13e-41a9-a486-6c283128f50c",
-      "name": "Gemini Generate",
+      "name": "OpenAI Generate",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
@@ -186,7 +188,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// thinking model อาจคืนหลาย part — รวมเฉพาะ part ที่เป็นคำตอบ (ไม่ใช่ thought)\nconst text = ($json.candidates?.[0]?.content?.parts ?? []).filter(p => !p.thought).map(p => p.text ?? '').join('');\nconst meta = $('Build Prompt').item.json;\n// เก็บ coverage ของเฟสนี้ไว้กับ section — หลัง Loop Over Phases จบ $('Retrieve Chunks').all() เหลือแค่รอบสุดท้าย\nconst rag = $('Retrieve Chunks').item.json;\n\nreturn {\n  json: {\n    phase: meta.phase,\n    heading: meta.heading,\n    content: text.trim(),\n    missing_techniques: rag.missing_techniques ?? [],\n    partial_techniques: rag.partial_techniques ?? [],\n    fallback_used: rag.fallback_used === true\n  }\n};"
+        "jsCode": "const text = $json.choices?.[0]?.message?.content ?? '';\nconst meta = $('Build Prompt').item.json;\n// เก็บ coverage ของเฟสนี้ไว้กับ section — หลัง Loop Over Phases จบ $('Retrieve Chunks').all() เหลือแค่รอบสุดท้าย\nconst rag = $('Retrieve Chunks').item.json;\n\nreturn {\n  json: {\n    phase: meta.phase,\n    heading: meta.heading,\n    content: text.trim(),\n    missing_techniques: rag.missing_techniques ?? [],\n    partial_techniques: rag.partial_techniques ?? [],\n    fallback_used: rag.fallback_used === true\n  }\n};"
       },
       "id": "566a7e98-0af5-4612-8a0f-e96bab222fef",
       "name": "Extract Section",
@@ -441,18 +443,7 @@
       "main": [
         [
           {
-            "node": "Gemini Generate",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Gemini Generate": {
-      "main": [
-        [
-          {
-            "node": "Extract Section",
+            "node": "OpenAI Generate",
             "type": "main",
             "index": 0
           }
@@ -537,6 +528,17 @@
         [
           {
             "node": "Retrieve Chunks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Generate": {
+      "main": [
+        [
+          {
+            "node": "Extract Section",
             "type": "main",
             "index": 0
           }

@@ -1,9 +1,9 @@
-"""Assemble the Gemini outputs of one compare_flows.py run into the final Markdown playbooks.
+"""Assemble the LLM outputs of one compare_flows.py run into the final Markdown playbooks.
 
-Same path as the workflows after `Gemini Generate`: node `Aggregate Sections` → POST /playbooks/assemble.
+Same path as the workflows after `OpenAI Generate`: node `Aggregate Sections` → POST /playbooks/assemble.
 Reactive also runs /cti/enrich and /assess/severity with the bodies of those nodes (local logic only;
 the alert's IP is private or empty, so no VirusTotal/AbuseIPDB call is made).
-Inputs (case, intel, missing_techniques) are rebuilt by importing compare_flows.py with GEMINI_API_KEY unset,
+Inputs (case, intel, missing_techniques) are rebuilt by importing compare_flows.py with OPENAI_API_KEY unset,
 which writes prompts into a temp dir and leaves the run folder untouched.
 
 usage: MISP_FILE=... python tools/flow-compare/assemble_playbooks.py reports/flow-compare/out-latest
@@ -12,11 +12,10 @@ output: <run>/playbook.reactive.md, <run>/playbook.proactive.md
 import os, sys, tempfile
 
 RUN = os.path.abspath(sys.argv[1])
-os.environ.pop("GEMINI_API_KEY", None)
 os.environ.pop("OPENAI_API_KEY", None)
 sys.argv = [sys.argv[0], tempfile.mkdtemp(prefix="assemble-")]
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import compare_flows as cf  # noqa: E402  (runs retrieval once, no Gemini)
+import compare_flows as cf  # noqa: E402  (runs retrieval once, no LLM)
 
 api, case, intel = cf.api, cf.case, cf.intel
 

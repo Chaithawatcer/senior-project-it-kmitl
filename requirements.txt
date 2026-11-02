@@ -9,5 +9,5 @@ sentence-transformers>=3.0.0
 
 # เอาออกแล้ว (ตอบคำถามค้างใน HANDOFF.md เดิม §7):
 # - python-frontmatter: ไม่เคยถูก import จริง — kb_lint.py เขียน parse_frontmatter เองแล้ว
-# - google-generativeai: ไม่มีโค้ด Python เรียก LLM — n8n เรียก REST ของ Gemini/OpenAI ตรง (และ Google deprecate SDK นี้แล้ว)
+# - google-generativeai: ไม่มีโค้ด Python เรียก LLM — n8n เรียก REST ของ OpenAI ตรง (และ Google deprecate SDK นี้แล้ว)
 # - pymisp: ไม่ตรงกับแหล่ง CTI ที่ proposal ระบุ (VirusTotal/AbuseIPDB) และไม่เคยถูก import

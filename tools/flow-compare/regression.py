@@ -179,7 +179,7 @@ def load_env():
 def run_case(name, out, env):
     d = os.path.join(out, name)
     os.makedirs(d, exist_ok=True)
-    e = {**env, "LLM": env.get("LLM", "openai"), "OPENAI_MODEL": env.get("OPENAI_MODEL", "gpt-6-luna"),
+    e = {**env, "OPENAI_MODEL": env.get("OPENAI_MODEL", "gpt-6-luna"),
          "SIDES": "reactive", "INTEL_SOURCE": "summary", "INTEL_FILE": INTEL_FILE,
          "TECH": CASES[name]["tech"], "CASE": name, "PYTHONIOENCODING": "utf-8"}
     with open(d + ".log", "w", encoding="utf-8") as log:

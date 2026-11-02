@@ -74,7 +74,7 @@ workflow ต่างหาก** ไม่ปนกับ `n8n-workflow.json` �
 ```
 Manual Trigger → Mock Wazuh Alert → Ingest Alert → CTI Enrichment → Assess Severity
   → Get Sections → Split Out Sections
-  → [วนทีละ phase] Retrieve Chunks → Rate Guard → Build Prompt → Gemini Generate → Extract Section
+  → [วนทีละ phase] Retrieve Chunks → Rate Guard → Build Prompt → OpenAI Generate → Extract Section
   → Aggregate Sections → Assemble Playbook → Save Draft
 ```
 
@@ -97,7 +97,7 @@ playbook → **ข้อความแจ้งผู้บริหาร + �
 - **ข้อความแจ้งเตือนเป็น deterministic template ไม่ใช่ LLM** — ข้อความที่คนอ่านแล้วตัดสินใจ ห้ามมีโอกาส hallucinate; ผู้บริหารไม่มีศัพท์เทคนิค/IoC เลย ฝ่ายไอทีได้ IoC แบบ defanged + ขั้นตอนถัดไป
 - **ยังไม่ส่งเข้า Teams/LINE จริง** — `/notify/messages` คืนตัวข้อความพร้อมส่ง ต่อ channel node ได้เลยโดยไม่แก้ logic
 
-**ทดสอบแล้ว (HTTP ตรง ทุก assert ผ่าน):** ingest ข่าว Hacker News → `created` สกัด IoC ครบ (2 IP defanged→refang, 1 SHA256, 1 domain, CVE-2025-21298, 3 techniques) + facts 3 ประโยค verbatim ทั้งหมด → ยิงข่าว CISA เรื่องเดียวกัน → `dedup_hit` → retrieve เจอ 5 chunks ทุก phase (เฉพาะ defense/mitre) → assemble ได้ Proactive Defense Playbook + IoC table defanged → notify ได้ 2 ข้อความถูกต้อง — **ยังไม่ได้รันผ่าน n8n UI จริง** (ต้อง import + ใส่ Gemini key แล้วกด Execute — ดู USAGE.md หัวข้อ 3.6)
+**ทดสอบแล้ว (HTTP ตรง ทุก assert ผ่าน):** ingest ข่าว Hacker News → `created` สกัด IoC ครบ (2 IP defanged→refang, 1 SHA256, 1 domain, CVE-2025-21298, 3 techniques) + facts 3 ประโยค verbatim ทั้งหมด → ยิงข่าว CISA เรื่องเดียวกัน → `dedup_hit` → retrieve เจอ 5 chunks ทุก phase (เฉพาะ defense/mitre) → assemble ได้ Proactive Defense Playbook + IoC table defanged → notify ได้ 2 ข้อความถูกต้อง — **ยังไม่ได้รันผ่าน n8n UI จริง** (ต้อง import + ใส่ OpenAI key แล้วกด Execute — ดู USAGE.md หัวข้อ 3.6)
 
 ---
 
@@ -523,7 +523,7 @@ Sub ที่มีทั้งสองแบบ ให้แยกเป็น
 |---|---|---|
 | `OMNISSIAH_API_KEY` | env บนเครื่อง + header `X-API-Key` ในทุก HTTP Request node ที่เรียก backend ของทั้ง 3 workflow (รายชื่อ node: USAGE.md หัวข้อ 3) | `REPLACE_WITH_SHARED_SECRET` |
 | `VIRUSTOTAL_API_KEY` / `ABUSEIPDB_API_KEY` | env บนเครื่องที่รัน uvicorn เท่านั้น (api.py อ่านผ่าน `os.getenv`) — ไม่ตั้งก็รันได้ แต่ CTI จะคืน `unknown` | (ว่าง) |
-| Gemini API key | header `x-goog-api-key` ใน node `Gemini Generate` (มีทั้งใน `n8n-workflow.json` และ `n8n-workflow-proactive.json`) — ⚠️ **คนละ header name กับ node อื่น ห้าม copy ไปวางที่ node อื่น** | `Gemini-API` |
+| OpenAI API key | header `Authorization` ใน node `OpenAI Generate` (มีทั้งใน `n8n-workflow.json` และ `n8n-workflow-proactive.json`) — ค่าต้องขึ้นต้นด้วย `Bearer ` | `Bearer OPENAI-API` |
 | **MISP API key** ⚠️ | header `Authorization` ใน node `Fetch MISP Events` (`n8n-workflow-proactive.json` เท่านั้น) — **ดิบ ๆ ไม่ต้องเติม `Bearer`** — **key เดิมหลุดในแชททีมแล้ว ต้อง revoke ก่อนใช้** | `REPLACE_WITH_MISP_API_KEY` |
 | **MISP base URL** | 2 จุดต้องตรงกัน: url ของ node `Fetch MISP Events` + ตัวแปร `MISP_BASE_URL` ในโค้ดของ node `Normalize MISP Events` (ห้ามมี `/` ปิดท้าย) — **ยังไม่รู้ค่าจริง ต้องถามเพื่อน** | `REPLACE_WITH_MISP_BASE_URL` |
 | Base URL ของ API | 7 HTTP Request nodes ใน `n8n-workflow.json` + 6 ใน `n8n-workflow-proactive.json` + 1 ใน `n8n-workflow-reactive-ingest.json` | `http://host.docker.internal:8000` (สมมติว่า n8n อยู่ใน Docker) |
@@ -538,7 +538,7 @@ Sub ที่มีทั้งสองแบบ ให้แยกเป็น
 
 | ค่า | อยู่ที่ | หมายเหตุ |
 |---|---|---|
-| LLM model, temperature, maxOutputTokens | node `Gemini Generate` (`jsonBody`) ใน `n8n-workflow.json` / `n8n-workflow-proactive.json` · ฝั่ง OpenAI: `MODEL`/`MAX_COMPLETION_TOKENS` ใน `gen_openai_workflows.py` | temperature ต่ำเพราะต้องการความสม่ำเสมอ · maxOutputTokens เคยต่ำจน Phase โดนตัดกลางประโยค (หัวข้อ 0.2 ค) — ⚠️ regression (`tools/flow-compare/regression.py`) รันด้วย OpenAI ส่วน workflow หลักเรียก Gemini |
+| LLM model, reasoning effort, max tokens | node `OpenAI Generate` (`jsonBody`) ใน `n8n-workflow.json` / `n8n-workflow-proactive.json` | ใช้ OpenAI เป็น LLM ตัวเดียวตั้งแต่ 2026-11-02 (ผลทดสอบเก่าในเอกสารนี้ที่ระบุ Gemini เป็นประวัติ) · reasoning token นับรวมในเพดาน max tokens ถ้าต่ำไปคำตอบอาจว่าง |
 | CTI verdict thresholds | `/cti/enrich` ใน `api.py` | ค่าตั้งต้นจาก `study/05` — ยังไม่ยืนยันกับอาจารย์ |
 | `top_k`, query, stance filter ของ `/retrieve` | node `Retrieve Chunks` ของแต่ละ workflow | เชิงรับ query `{threat_name} {phase} incident response procedure {T-code}` · เชิงรุกใช้ `query_name ?? threat_name` · stance ดู หัวข้อ 4.8 |
 | การจัดลำดับ chunk | `retrieve` ใน `api.py` | ทั้ง pool ของ phase, ตระกูล technique, playbook ก่อน (หัวข้อ 4.4) |

@@ -290,13 +290,13 @@
     },
     {
       "parameters": {
-        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
+        "url": "https://api.openai.com/v1/chat/completions",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
             {
-              "name": "x-goog-api-key",
-              "value": "Gemini-API"
+              "name": "Authorization",
+              "value": "Bearer OPENAI-API"
             }
           ]
         },
@@ -306,15 +306,16 @@
               "batchSize": 1,
               "batchInterval": 5000
             }
-          }
+          },
+          "timeout": 600000
         },
         "method": "POST",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ contents: [{ parts: [{ text: $json.prompt }] }], generationConfig: { temperature: 0.2, maxOutputTokens: 16000 } }) }}"
+        "jsonBody": "={{ JSON.stringify({ model: 'gpt-6-luna', messages: [{ role: 'user', content: $json.prompt }], max_completion_tokens: 16000, reasoning_effort: 'medium' }) }}"
       },
       "id": "a0000000-0000-4000-8000-000000000011",
-      "name": "Gemini Generate",
+      "name": "OpenAI Generate",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
@@ -327,7 +328,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// thinking model อาจคืนหลาย part — รวมเฉพาะ part ที่เป็นคำตอบ (ไม่ใช่ thought)\nconst text = ($json.candidates?.[0]?.content?.parts ?? []).filter(p => !p.thought).map(p => p.text ?? '').join('');\nconst meta = $('Build Prompt').item.json;\n\nreturn {\n  json: {\n    phase: meta.phase,\n    heading: meta.heading,\n    content: text.trim()\n  }\n};",
+        "jsCode": "const text = $json.choices?.[0]?.message?.content ?? '';\nconst meta = $('Build Prompt').item.json;\n\nreturn {\n  json: {\n    phase: meta.phase,\n    heading: meta.heading,\n    content: text.trim()\n  }\n};",
         "mode": "runOnceForEachItem"
       },
       "id": "a0000000-0000-4000-8000-000000000012",
@@ -457,7 +458,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// แปลง output สุดท้ายของ pipeline ให้เป็นเอกสาร Markdown เดียว\n// เนื้อหลัก = playbook ฉบับเต็มจาก Assemble Playbook (Part 1/Part 2 + ตารางมาตรการที่ Gemini สร้าง)\n// ต่อท้ายด้วยข้อความแจ้งเตือน (ผู้บริหาร/ไอที) ที่ Prepare Notifications ประกอบไว้เป็นภาคผนวก\n// หมายเหตุ: executive_message / it_message เป็น plain text จัดรูปแบบมาแล้ว จึงห่อ code fence กัน renderer ยุบช่องว่าง\nconst d = $json;\nconst playbookMd = ($('Assemble Playbook').first().json.markdown ?? '').trim();\nconst thai = new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' });\n\nconst md = [\n  '# 🛡️ Omnissiah — Proactive Defense Advisory',\n  '',\n  `> **Playbook ID:** \\`${d.playbook_id ?? '-'}\\`  `,\n  `> **Intel ID:** \\`${d.intel_id ?? '-'}\\`  `,\n  '> **สถานะ:** DRAFT — รอ Human Review Gate ก่อนใช้จริง  ',\n  `> **สร้างเมื่อ:** ${thai}`,\n  '',\n  '---',\n  '',\n  playbookMd || '_(ไม่พบเนื้อหา playbook จาก Assemble Playbook — ตรวจสอบ endpoint /playbooks/assemble)_',\n  '',\n  '---',\n  '',\n  '## 📨 ข้อความแจ้งเตือน (Notifications)',\n  '',\n  '### 📢 สำหรับผู้บริหาร (Executive Summary)',\n  '',\n  '```text',\n  (d.executive_message ?? '(ไม่มีข้อความ)').trim(),\n  '```',\n  '',\n  '### 🔧 สำหรับฝ่ายไอที / SOC',\n  '',\n  '```text',\n  (d.it_message ?? '(ไม่มีข้อความ)').trim(),\n  '```',\n  '',\n  '---',\n  '_สร้างโดยระบบ Omnissiah (อัตโนมัติ) — ยืนยันข้อมูลกับทีม SOC ก่อนตัดสินใจสำคัญ_',\n].join('\\n');\n\nreturn { json: { ...d, markdown: md } };"
+        "jsCode": "// แปลง output สุดท้ายของ pipeline ให้เป็นเอกสาร Markdown เดียว\n// เนื้อหลัก = playbook ฉบับเต็มจาก Assemble Playbook (Part 1/Part 2 + ตารางมาตรการที่ LLM สร้าง)\n// ต่อท้ายด้วยข้อความแจ้งเตือน (ผู้บริหาร/ไอที) ที่ Prepare Notifications ประกอบไว้เป็นภาคผนวก\n// หมายเหตุ: executive_message / it_message เป็น plain text จัดรูปแบบมาแล้ว จึงห่อ code fence กัน renderer ยุบช่องว่าง\nconst d = $json;\nconst playbookMd = ($('Assemble Playbook').first().json.markdown ?? '').trim();\nconst thai = new Date().toLocaleString('th-TH', { timeZone: 'Asia/Bangkok' });\n\nconst md = [\n  '# 🛡️ Omnissiah — Proactive Defense Advisory',\n  '',\n  `> **Playbook ID:** \\`${d.playbook_id ?? '-'}\\`  `,\n  `> **Intel ID:** \\`${d.intel_id ?? '-'}\\`  `,\n  '> **สถานะ:** DRAFT — รอ Human Review Gate ก่อนใช้จริง  ',\n  `> **สร้างเมื่อ:** ${thai}`,\n  '',\n  '---',\n  '',\n  playbookMd || '_(ไม่พบเนื้อหา playbook จาก Assemble Playbook — ตรวจสอบ endpoint /playbooks/assemble)_',\n  '',\n  '---',\n  '',\n  '## 📨 ข้อความแจ้งเตือน (Notifications)',\n  '',\n  '### 📢 สำหรับผู้บริหาร (Executive Summary)',\n  '',\n  '```text',\n  (d.executive_message ?? '(ไม่มีข้อความ)').trim(),\n  '```',\n  '',\n  '### 🔧 สำหรับฝ่ายไอที / SOC',\n  '',\n  '```text',\n  (d.it_message ?? '(ไม่มีข้อความ)').trim(),\n  '```',\n  '',\n  '---',\n  '_สร้างโดยระบบ Omnissiah (อัตโนมัติ) — ยืนยันข้อมูลกับทีม SOC ก่อนตัดสินใจสำคัญ_',\n].join('\\n');\n\nreturn { json: { ...d, markdown: md } };"
       },
       "id": "a0000000-0000-4000-8000-000000000021",
       "name": "Render Markdown",
@@ -695,18 +696,7 @@
       "main": [
         [
           {
-            "node": "Gemini Generate",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Gemini Generate": {
-      "main": [
-        [
-          {
-            "node": "Extract Section",
+            "node": "OpenAI Generate",
             "type": "main",
             "index": 0
           }
@@ -884,6 +874,17 @@
         [
           {
             "node": "Loop Over Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Generate": {
+      "main": [
+        [
+          {
+            "node": "Extract Section",
             "type": "main",
             "index": 0
           }
