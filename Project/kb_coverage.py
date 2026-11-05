@@ -1,6 +1,7 @@
 """
 kb_coverage.py — รายงานว่าแต่ละ technique มี chunk ให้ /retrieve ดึงได้กี่ชิ้นในแต่ละ phase ของแต่ละ pipeline
 01_ingest.py เรียกหลัง ingest ทุกครั้ง (KB_LONGTERM_PLAN.md W2) · รันเดี่ยวกับ ChromaDB ปัจจุบัน: python kb_coverage.py [--all]
+รายงานตามหมวดภัยคุกคาม AD (kb_taxonomy.json) · รันเดี่ยว: python kb_coverage.py --by-category
 
 นับด้วยตัวกรองเดียวกับ workflow จริง:
   reactive  = stance reactive/both ทุก doc_type (n8n-workflow.json → Retrieve Chunks)
@@ -11,8 +12,9 @@ kb_coverage.py — รายงานว่าแต่ละ technique มี c
 """
 
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 
+import kb_taxonomy
 from kb_lint import PHASES
 from technique_family import technique_match
 
@@ -77,10 +79,55 @@ def format_report(cov: dict, show_all: bool = False) -> str:
     return "\n".join(lines)
 
 
+def category_coverage(metas: list[dict], tax: dict | None = None) -> dict:
+    """
+    {หมวด: {"d2": {"specific": [...], "parent": [...], "none": [...]}, "chunks": Counter(doc_type)}} ครบทุกหมวดใน kb_taxonomy.json
+      chunks = chunk ตรรกะ (ไม่นับชิ้นที่ถูกผ่า) นับเข้าหมวดหลักของ chunk (kb_taxonomy.chunk_categories) ทุก doc_type และ stance
+      d2     = technique ในขอบเขต D2 (d2: true) จัดตามหมวดหลักของ technique: เจาะจง/ภาพรวมอย่างเดียว/ไม่มีเลย
+               นับด้วย technique_match() ตัวเดียวกับ /retrieve บนทุก chunk
+    technique ที่ KB ไม่มีไฟล์เลยก็อยู่ในผล (รายงานรายเฟสด้านบนเห็นเฉพาะ technique ที่ KB ติดแท็กไว้แล้ว)
+    """
+    tax = tax if tax is not None else kb_taxonomy.load()
+    chunks = [(chunk_techs(m), m.get("doc_type", "playbook")) for m in metas if m.get("part", 1) == 1]
+    result = {code: {"d2": {"specific": [], "parent": [], "none": []}, "chunks": Counter()} for code in tax["categories"]}
+    for techs, doc_type in chunks:
+        cats = kb_taxonomy.chunk_categories(techs, tax)
+        if cats:
+            result[cats[0]]["chunks"][doc_type] += 1
+    for tech, info in sorted(tax["techniques"].items()):
+        if not info.get("d2"):
+            continue
+        kinds = [technique_match(tech, techs) for techs, _ in chunks]
+        kind = "specific" if any(k in ("exact", "child") for k in kinds) else "parent" if "parent" in kinds else "none"
+        result[info["primary"]]["d2"][kind].append(tech)
+    return result
+
+
+def format_category_report(cat_cov: dict, tax: dict | None = None) -> str:
+    tax = tax if tax is not None else kb_taxonomy.load()
+    lines = ["[หมวดภัยคุกคาม AD] technique ในขอบเขต D2: เจาะจง / ภาพรวม / ไม่มี",
+             "  chunk = defense+mitre+playbook (ทุก stance, นับเข้าหมวดหลักของ chunk)"]
+    for code, c in cat_cov.items():
+        d2, ch = c["d2"], c["chunks"]
+        n = sum(len(v) for v in d2.values())
+        counts = f"{len(d2['specific'])} / {len(d2['parent'])} / {len(d2['none'])}" if n else "- / - / -"
+        slug = tax["categories"][code]["slug"]
+        lines.append(f"  {code} {slug:<29}D2 {n:>2}  {counts:<11}chunk {sum(ch.values()):>4} ({ch['defense']}+{ch['mitre']}+{ch['playbook']})")
+    for label, key in (("ไม่มีเนื้อหาเลยใน D2", "none"), ("มีแต่เนื้อหาภาพรวมใน D2", "parent")):
+        rows = [(code, c["d2"][key]) for code, c in cat_cov.items() if c["d2"][key]]
+        lines.append(f"{label} ({sum(len(ts) for _, ts in rows)}):")
+        lines += [f"  {code}  {' '.join(ts)}" for code, ts in rows]
+    lines.append("D2 0 = หมวดที่ไม่มี technique ในขอบเขต D2 (ไม่ใช่ช่องว่าง)")
+    return "\n".join(lines)
+
+
 if __name__ == "__main__":
     import chromadb
     sys.stdout.reconfigure(encoding="utf-8")
     from pathlib import Path
     client = chromadb.PersistentClient(path=str(Path(__file__).parent / "chroma_db"))
     metas = client.get_collection("omnissiah_procedures").get(include=["metadatas"])["metadatas"]
-    print(format_report(coverage(metas), show_all="--all" in sys.argv))
+    if "--by-category" in sys.argv:
+        print(format_category_report(category_coverage(metas)))
+    else:
+        print(format_report(coverage(metas), show_all="--all" in sys.argv))

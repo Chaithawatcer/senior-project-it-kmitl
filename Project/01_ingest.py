@@ -15,7 +15,8 @@ from rich.progress import track
 
 from embedding import MAX_TOKENS, MODEL_NAME, QueryEmbeddingFunction, embed_passages, passage_token_count
 # กฎโครงสร้าง KB, regex ของหัวข้อ Sub และ parser frontmatter อยู่ที่ kb_lint.py ที่เดียว
-from kb_coverage import coverage
+import kb_taxonomy
+from kb_coverage import category_coverage, coverage, format_category_report
 from kb_coverage import format_report as format_coverage
 from kb_lint import (
     DEFAULT_STANCE, MITRE_TECH_RE, PLAYBOOKS_DIR, SUB_EARLY_RE, SUB_STANCE_RE, SUB_TECH_TAG_RE, TACTIC_DIR_RE,
@@ -87,6 +88,8 @@ def chunk_playbook(filepath: Path) -> list[dict]:
                 # ระดับความละเอียด: ถ้า Sub มีแท็กเทคนิคของตัวเอง ใช้ตัวนั้น
                 # ถ้าไม่มี fallback ไปใช้ technique_ids ของทั้งเล่ม (backward-compatible)
                 chunk_techs = current_sub_techs if current_sub_techs else technique_ids
+                # หมวดภัยคุกคาม AD จาก technique ของ chunk (kb_taxonomy.json): kb_lint.py บังคับว่าทุก technique มีหมวดก่อนถึงตรงนี้
+                ad_primary, ad_secondary = kb_taxonomy.chunk_categories(chunk_techs) or ("", [])
                 chunks.append({
                     "id": chunk_id,
                     "content": content,
@@ -105,6 +108,9 @@ def chunk_playbook(filepath: Path) -> list[dict]:
                         "tactic_name": tactic_name,
                         "stance": current_stance or DEFAULT_STANCE.get(doc_type, "both"),
                         "early_action": current_early,
+                        # ใช้รายงาน/ตรวจดูเท่านั้น /retrieve ไม่กรองด้วยหมวด · หมวดรองเก็บเป็น string คั่นจุลภาคเหมือน technique_ids
+                        "ad_category": ad_primary,
+                        "ad_secondary": ",".join(ad_secondary),
                         "chunk_type": f"{current_phase}_{current_sub}",
                     }
                 })
@@ -303,6 +309,10 @@ def main():
     # ช่องที่ technique ไม่มี chunk เจาะจงในเฟสใด — เห็นทันทีว่าการแก้ KB รอบนี้ทำให้ช่องไหนหาย/เพิ่ม (KB_LONGTERM_PLAN.md W2)
     console.print("\n[bold]📋 KB coverage (python kb_coverage.py --all ดูทุกแถว)[/bold]")
     console.print(format_coverage(coverage([c["metadata"] for c in all_chunks])), markup=False, highlight=False)
+
+    # ภาพรวมตามหมวดภัยคุกคาม AD: เห็นหมวดที่ยังไม่มีเนื้อหาและ technique ในขอบเขต D2 ที่ KB ยังไม่มีไฟล์เลย (KB_LONGTERM_PLAN.md W10)
+    console.print("\n[bold]🗂️ KB ตามหมวดภัยคุกคาม AD (python kb_coverage.py --by-category)[/bold]")
+    console.print(format_category_report(category_coverage([c["metadata"] for c in all_chunks])), markup=False, highlight=False)
 
 
 if __name__ == "__main__":

@@ -346,11 +346,12 @@ cd Project && PYTHONIOENCODING=utf-8 python 01_ingest.py   # ครั้งแ�
 ## 3. Knowledge Base ที่มีอยู่
 
 > ไม่คัดลอกตัวเลขจำนวนไฟล์/chunk ไว้ที่นี่อีก (เดิมค้างผิดหลายรอบ) — ดูของจริงจากคำสั่ง:
-> `cd Project && PYTHONIOENCODING=utf-8 python 01_ingest.py` (พิมพ์จำนวน chunk + coverage ท้ายรอบ) หรือ `python kb_coverage.py --all`
+> `cd Project && PYTHONIOENCODING=utf-8 python 01_ingest.py` (พิมพ์จำนวน chunk + coverage ท้ายรอบ) หรือ `python kb_coverage.py --all` (ตามหมวดภัยคุกคาม AD: `--by-category`)
 
 - **โครงสร้าง:** `Project/playbooks/<playbook|defense|mitre>/<TAxxxx_tactic>/<Txxxx_technique>/` — รายชื่อโฟลเดอร์ปัจจุบันและวิธีเขียนอยู่ใน
   [`Project/playbooks/README.md`](Project/playbooks/README.md) · ทุกไฟล์ครบ 5 phase
-- **กฎ (บังคับโดย `Project/kb_lint.py` — ผิดกฎแล้ว ingest หยุด):** 1 file = 1 technique, playbook ต้องมี Sub ตามบทบาท, ป้าย `{early}` สำหรับข้อยกเว้นเฟส ฯลฯ
+- **กฎ (บังคับโดย `Project/kb_lint.py` — ผิดกฎแล้ว ingest หยุด):** 1 file = 1 technique, playbook ต้องมี Sub ตามบทบาท, ป้าย `{early}` สำหรับข้อยกเว้นเฟส, technique ทุกตัวต้องมีหมวดใน `kb_taxonomy.json` ฯลฯ
+- **หมวดภัยคุกคาม AD:** `Project/kb_taxonomy.json` จัด technique เป็นหมวด (แกนแยกจาก tactic) · chunk ติด metadata `ad_category` / `ad_secondary` · ใช้รายงาน coverage เท่านั้น `/retrieve` ไม่กรองด้วยหมวด · รายละเอียด: `Project/playbooks/README.md` หัวข้อ 2.1 และ `KB_LONGTERM_PLAN.md` W10
 - **playbook** (ทีมเขียนตาม scenario — แหล่งหลักของเชิงรับ), **defense** (แนวทางรายเทคนิค — เชิงรุก และตอนนี้เชิงรับใช้เสริมด้วย, ดู KB_LONGTERM_PLAN.md D1), **mitre** (`gen_mitre_kb.py` — เชิงรุกเท่านั้น)
 - แผนพัฒนา KB, งานที่เหลือ และเรื่องที่รอตัดสินใจ: [`KB_LONGTERM_PLAN.md`](KB_LONGTERM_PLAN.md)
 

@@ -5,6 +5,7 @@ kb_lint.py — กฎโครงสร้าง KB (playbooks/) ที่ 01_in
 รันเดี่ยวได้: python kb_lint.py  (exit 1 ถ้ามีข้อผิดพลาด)
 
 กฎทั้งหมดอยู่ใน lint_file() — เพิ่มกฎใหม่ที่นั่นแทนการจำไว้ในหัวคนเขียน
+กฎของตัวไฟล์ kb_taxonomy.json (หมวดภัยคุกคาม AD ของ technique) อยู่ใน lint_taxonomy()
 regex และ parse_frontmatter อยู่ที่นี่ที่เดียว 01_ingest.py import ไปใช้ — กฎกับ parser จึงอ่านไฟล์แบบเดียวกันเสมอ
 """
 
@@ -13,6 +14,8 @@ import re
 import sys
 from collections import Counter
 from pathlib import Path
+
+import kb_taxonomy
 
 PLAYBOOKS_DIR = Path(__file__).parent / "playbooks"
 
@@ -47,6 +50,14 @@ TECHNIQUE_DIR_RE = re.compile(r"^(T\d{4})_.+$")
 PHASES = ("preparation", "detection_analysis", "containment", "eradication", "recovery")
 DOC_TYPES = ("playbook", "defense", "mitre")
 REQUIRED_META = ("threat_name", "technique_ids", "severity", "source_doc")
+
+# หมวดภัยคุกคาม AD (KB_LONGTERM_PLAN.md W10): technique ทุกตัวใน KB ต้องมีหมวดใน kb_taxonomy.json: ผู้เขียนไฟล์ใหม่
+# ต้องตัดสินใจเรื่องหมวดก่อน ผิดกฎแล้ว ingest หยุดเหมือนกฎอื่น · ข้อผิดพลาดของตัวไฟล์ taxonomy อยู่ใต้คีย์ TAXONOMY_FILE
+TAXONOMY_FILE = "kb_taxonomy.json"
+CATEGORY_RE = re.compile(r"^AD-\d{2}$")
+SLUG_RE = re.compile(r"^[a-z0-9_]+$")
+AXES = ("root_cause", "stage", "remediation", "ownership", "outcome")
+D2_ROW_RE = re.compile(r"^\| `(T\d{4}(?:\.\d{3})?)` \|", re.M)  # แถวตารางของเอกสารขอบเขต D2 (docs/reference/ad-server-techniques-*.md)
 
 # ชุด Sub ที่ playbook (doc_type playbook) ทุกไฟล์ต้องมี — จับด้วยชื่อ Sub (KB_LONGTERM_PLAN.md W3)
 # เดิมแก้ playbook ตาม output ทดสอบทีละไฟล์ เช่น tool_removal มีแค่ใน 04 จน T1649 ไม่มีขั้นลบ Certipy/.pfx
@@ -92,8 +103,8 @@ def phase_key(heading: str) -> str:
     return heading.strip().lower().replace(" ", "_")
 
 
-def lint_file(path: Path, root: Path = PLAYBOOKS_DIR) -> list[str]:
-    """คืนรายการข้อผิดพลาดของไฟล์เดียว (ว่าง = ผ่าน)"""
+def lint_file(path: Path, root: Path = PLAYBOOKS_DIR, tax: dict | None = None) -> list[str]:
+    """คืนรายการข้อผิดพลาดของไฟล์เดียว (ว่าง = ผ่าน) · tax = เนื้อหา kb_taxonomy.json (None = ข้ามกฎหมวด lint_kb() เป็นคนอ่านให้)"""
     errors = []
     parts = path.relative_to(root).parts
 
@@ -132,6 +143,12 @@ def lint_file(path: Path, root: Path = PLAYBOOKS_DIR) -> list[str]:
         f"technique_ids: '{t}' ไม่ใช่ {folder_tech} หรือ sub-technique ของมัน (1 file = 1 technique)"
         for t in file_techs if TECH_ID_RE.match(t) and t.split(".")[0] != folder_tech
     ]
+    # technique ทุกตัวต้องมีหมวดภัยคุกคาม AD ใน kb_taxonomy.json (ID ตรงตัว หรือ parent ของมัน)
+    if tax is not None:
+        errors += [
+            f"technique_ids: '{t}' ยังไม่มีใน {TAXONOMY_FILE} (เพิ่มหมวดของ technique นี้ก่อน)"
+            for t in file_techs if TECH_ID_RE.match(t) and kb_taxonomy.resolve(t, tax) is None
+        ]
 
     # หัวข้อ Phase / Sub
     phase = None
@@ -224,14 +241,94 @@ def lint_file(path: Path, root: Path = PLAYBOOKS_DIR) -> list[str]:
     return errors
 
 
-def lint_kb(root: Path = PLAYBOOKS_DIR) -> dict[str, list[str]]:
-    """lint ทุกไฟล์ใน KB คืน {path: [errors]} เฉพาะไฟล์ที่มีข้อผิดพลาด"""
-    files = sorted(f for f in root.rglob("*.md") if f.name.lower() != "readme.md")
+def lint_taxonomy(tax: dict, repo_root: Path = kb_taxonomy.REPO_ROOT) -> list[str]:
+    """ตรวจตัวไฟล์ kb_taxonomy.json: หมวดครบรูปแบบ, หมวดที่ technique อ้างมีอยู่จริง, ชุด d2 ตรงกับเอกสารขอบเขต D2 (ว่าง = ผ่าน)"""
+    if not isinstance(tax, dict):
+        return ["ต้องเป็น JSON object ที่มี categories และ techniques"]
+    cats, techs = tax.get("categories"), tax.get("techniques")
+    if not isinstance(cats, dict) or not cats:
+        return ["ไม่มี 'categories' (หรือว่างเปล่า)"]
+    if not isinstance(techs, dict) or not techs:
+        return ["ไม่มี 'techniques' (หรือว่างเปล่า)"]
+    errors = []
+
+    slugs = Counter()
+    for code, c in cats.items():
+        if not CATEGORY_RE.match(code):
+            errors.append(f"หมวด '{code}' ต้องเป็นรูปแบบ AD-NN")
+        if not isinstance(c, dict):
+            errors.append(f"หมวด '{code}' ต้องเป็น object ที่มี slug, name, axis")
+            continue
+        if not SLUG_RE.match(str(c.get("slug", ""))):
+            errors.append(f"หมวด '{code}': slug ต้องเป็น a-z 0-9 _ เท่านั้น")
+        slugs[c.get("slug")] += 1
+        if not c.get("name"):
+            errors.append(f"หมวด '{code}' ขาด name")
+        if c.get("axis") not in AXES:
+            errors.append(f"หมวด '{code}': axis '{c.get('axis')}' ไม่ใช่ {AXES}")
+    errors += [f"slug '{s}' ซ้ำกันหลายหมวด" for s, n in slugs.items() if n > 1]
+
+    flagged = set()
+    for tid, info in techs.items():
+        if not TECH_ID_RE.match(tid):
+            errors.append(f"technique '{tid}' ไม่ใช่รูปแบบ Txxxx หรือ Txxxx.xxx")
+        if not isinstance(info, dict):
+            errors.append(f"technique '{tid}' ต้องเป็น object ที่มี primary, secondary, d2")
+            continue
+        primary, secondary = info.get("primary"), info.get("secondary", [])
+        if primary not in cats:
+            errors.append(f"technique '{tid}': หมวดหลัก '{primary}' ไม่มีใน categories")
+        if not isinstance(secondary, list):
+            errors.append(f"technique '{tid}': secondary ต้องเป็น list")
+            secondary = []
+        errors += [f"technique '{tid}': หมวดรอง '{s}' ไม่มีใน categories" for s in secondary if s not in cats]
+        if primary in secondary:
+            errors.append(f"technique '{tid}': หมวดรองซ้ำกับหมวดหลัก '{primary}'")
+        if len(set(secondary)) != len(secondary):
+            errors.append(f"technique '{tid}': หมวดรองซ้ำกันเอง")
+        if not isinstance(info.get("d2"), bool):
+            errors.append(f"technique '{tid}': d2 ต้องเป็น true หรือ false")
+        elif info["d2"]:
+            flagged.add(tid)
+
+    # ชุด d2 ต้องตรงกับเอกสารขอบเขต D2 ของทีมพอดี: ทีมแก้เอกสารแล้วลืมแก้ taxonomy (หรือกลับกัน) lint จับได้ทันที
+    ref = tax.get("d2_reference")
+    if ref:
+        ref_path = repo_root / ref
+        if not ref_path.is_file():
+            errors.append(f"d2_reference '{ref}' ไม่พบไฟล์")
+        else:
+            in_doc = set(D2_ROW_RE.findall(ref_path.read_text(encoding="utf-8")))
+            missing, extra = sorted(in_doc - flagged), sorted(flagged - in_doc)
+            if missing or extra:
+                errors.append(f"d2 ไม่ตรงกับ {ref}: ขาด {missing} เกิน {extra}")
+    elif flagged:
+        errors.append("มี technique ที่ติด d2 แต่ไม่ได้ระบุ d2_reference")
+    return errors
+
+
+def lint_kb(root: Path = PLAYBOOKS_DIR, tax: dict | None = None) -> dict[str, list[str]]:
+    """
+    lint ทุกไฟล์ใน KB คืน {path: [errors]} เฉพาะไฟล์ที่มีข้อผิดพลาด
+    ข้อผิดพลาดของตัวไฟล์ kb_taxonomy.json อยู่ใต้คีย์ TAXONOMY_FILE · tax = เนื้อหา taxonomy ที่จะใช้ (None = อ่านไฟล์ปกติ)
+    """
     result = {}
+    if tax is None:
+        try:
+            tax = kb_taxonomy.load()
+        except (OSError, ValueError) as e:  # ไฟล์หาย/JSON เสีย รายงานครั้งเดียว ไม่ให้ทุกไฟล์ฟ้องซ้ำ
+            result[TAXONOMY_FILE] = [f"อ่านไม่ได้ ({e})"]
+    if tax is not None:
+        tax_errors = lint_taxonomy(tax)
+        if tax_errors:
+            result[TAXONOMY_FILE] = tax_errors
+        if not isinstance(tax, dict):
+            tax = None  # โครงเสียทั้งก้อน กฎหมวดรายไฟล์ข้ามไป (ข้อผิดพลาดรายงานแล้วข้างบน)
+    files = sorted(f for f in root.rglob("*.md") if f.name.lower() != "readme.md")
     source_docs: dict[str, list[str]] = {}
     for f in files:
         rel = f.relative_to(root).as_posix()
-        errors = lint_file(f, root)
+        errors = lint_file(f, root, tax)
         if errors:
             result[rel] = errors
         try:

@@ -25,6 +25,7 @@
    ├─ kb_lint.py             กฎโครงสร้าง KB — ผิดกฎแล้ว ingest หยุด · ทดสอบกฎ: kb_lint_test.py
    ├─ kb_coverage.py         นับ chunk ต่อ technique × phase × pipeline (ดูช่องที่ KB ยังไม่มีเนื้อหา)
    ├─ technique_family.py    กฎจับคู่ technique แบบตระกูล ที่ /retrieve และ kb_coverage.py ใช้ร่วมกัน
+   ├─ kb_taxonomy.json       หมวดภัยคุกคาม AD ของ technique ทุกตัวใน KB (+ ธง d2 ของขอบเขต D2), kb_lint.py บังคับ · kb_taxonomy.py อ่าน/จับหมวด
    ├─ gen_mitre_kb.py        ดึง MITRE Mitigations ทางการเข้า KB (ต้องดาวน์โหลด STIX data ก่อน)
    ├─ api.py                 FastAPI ให้ n8n เรียก (รายการ endpoint: หัวข้อ 6 หรือ http://localhost:8000/docs)
    ├─ playbooks/             Knowledge Base 3 ส่วน: playbook/ defense/ mitre/ — วิธีเขียนและกฎ: playbooks/README.md
@@ -302,6 +303,7 @@ curl.exe -X POST http://localhost:8000/retrieve `
 
 - วางไฟล์ที่ `Project/playbooks/<playbook|defense|mitre>/<TAxxxx_tactic>/<Txxxx_technique>/<file>.md`
 - **1 file = 1 technique** (และ sub-technique ของมัน) — ทั้ง `technique_ids` และแท็ก `[...]` ท้าย `### Sub:`
+- technique ใหม่ต้องมีหมวดภัยคุกคาม AD ใน `Project/kb_taxonomy.json` ก่อน ไม่งั้น lint ล้ม (วิธีเลือกหมวด: README หัวข้อ 2.1) · ดูหมวดที่ยังว่าง: `python kb_coverage.py --by-category`
 - ต้องมีครบ 5 phase และ playbook ต้องมี Sub ตามบทบาทที่กำหนด (ดูตารางใน README)
 - 1 `### Sub:` = 1 chunk
 - ตรวจก่อน: `cd Project && python kb_lint.py` → แล้ว `PYTHONIOENCODING=utf-8 python 01_ingest.py`

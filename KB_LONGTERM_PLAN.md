@@ -33,7 +33,7 @@
 - กฎที่ตรวจ: ตำแหน่งไฟล์ `<doc_type>/<TAxxxx>/<Txxxx>/`, frontmatter ครบ (`threat_name`, `technique_ids`, `severity`, `source_doc`), doc_type ตรงโฟลเดอร์บนสุด, 1 file = 1 technique (frontmatter และแท็ก Sub), แท็ก Sub ต้องอยู่ใน frontmatter, phase/stance เป็นค่าที่อนุญาต, phase ไม่ซ้ำ, playbook/defense ครบ 5 phase, ไม่มี blockquote/หัวข้ออื่น/ข้อความนอก Sub ใต้ Phase, Sub ไม่ว่างและไม่ซ้ำใน phase, source_doc ไม่ซ้ำข้ามไฟล์
 - ตอนเปิดใช้เจอ editor note ใต้ Phase 3 จุด (02, 01, 03) — แปลงเป็น bullet แล้ว
 - ทดสอบ: ไฟล์ที่ผิดแต่ละกฎ 17 กรณีถูกจับครบ, ไฟล์ผิดทำให้ ingest หยุดโดย collection เดิมไม่หาย, KB จริงผ่านและได้ 638 chunks เท่าเดิม
-- ชุดทดสอบของกฎอยู่ใน repo: `python Project/kb_lint_test.py` (22 กรณี รวมกฎของ W3/W4) — รันทุกครั้งที่แก้กฎ
+- ชุดทดสอบของกฎอยู่ใน repo: `python Project/kb_lint_test.py` (รวมกฎของ W3/W4/W10) — รันทุกครั้งที่แก้กฎ
 
 ### W2. รายงาน coverage อัตโนมัติ `[ระยะยาว]` — ✅ เสร็จ 2026-10-29
 - `Project/kb_coverage.py`: นับ chunk ต่อ technique × phase × pipeline (reactive = stance reactive/both ทุก doc_type · proactive = stance proactive/both เฉพาะ defense/mitre) แยก **เจาะจง** (exact/child) กับ **ภาพรวม** (parent) และชี้ช่องที่ไม่มี chunk เจาะจง (`!`) — ช่องนี้คือที่ playbook จะขึ้นธง ⚠️ partial/missing
@@ -95,6 +95,14 @@
 - ✅ บางส่วน 2026-10-29: HANDOFF.md หัวข้อ 1/หัวข้อ 3/หัวข้อ 4.4/หัวข้อ 4.8/หัวข้อ 5/หัวข้อ 9 และ USAGE.md ชี้ไปที่ `playbooks/README.md`, `kb_lint.py`, `kb_coverage.py` แทนการคัดลอกตัวเลข/กฎ (เลิกเก็บตัวเลขที่โค้ดรู้อยู่แล้วในเอกสาร) · README.md เป็นหน้าแรกชี้ไปเอกสารแต่ละฉบับ
 - เหลือ: ARCHITECTURE.md — รอทีมตัดสินข้อที่ของจริงเบี่ยงจากแผน (3→5 phase, NCSC/Escalation deterministic, facts ด้วย regex, MISP แทน RSS, `threat_type`, coverage tier, D1)
 - ใส่กฎในหัวข้อ 2 และมาตรฐาน W3 ลง `ARCHITECTURE.md` / `HANDOFF.md`
+
+### W10. หมวดภัยคุกคาม AD ของ technique `[ระยะยาว]`: ✅ ทำแล้ว 2026-11-06 บนบรานช์ `kb-ad-category` (ยังไม่ commit · รอทีมรีวิว `review` ใน `kb_taxonomy.json`)
+- ต้นเรื่อง: `kb_coverage.py` นับเฉพาะ technique ที่ KB ติดแท็กไว้แล้ว technique ในขอบเขต D2 ที่ยังไม่มีไฟล์เลยจึงไม่ปรากฏ และดูไม่ได้ว่าภัยคุกคามกลุ่มไหนของ AD ว่างทั้งกลุ่ม
+- `Project/kb_taxonomy.json` จัด technique เป็น 14 หมวด (แกนแยกจาก tactic: โฟลเดอร์ไม่เปลี่ยน) พร้อมหมวดรองและธง `d2` · `Project/kb_taxonomy.py` อ่านและจับหมวดของ chunk (หมวดหลัก = ของ technique ตัวแรก)
+- `kb_lint.py` บังคับ: technique ทุกตัวใน KB ต้องมีหมวด · ตัวไฟล์ taxonomy ต้องถูกกฎ (`lint_taxonomy`) รวมชุด `d2: true` ต้องตรงกับ `docs/reference/ad-server-techniques-v19.md` พอดี
+- `01_ingest.py` เก็บ metadata `ad_category` / `ad_secondary` · `/retrieve` ไม่กรองด้วยหมวดและไม่คืนฟิลด์นี้ (เวกเตอร์คำนวณจากเนื้อหาอย่างเดียว ผลค้นจึงไม่เปลี่ยน)
+- `kb_coverage.py --by-category` (และท้ายรายงานของ `01_ingest.py`): ต่อหมวด จำนวน technique ใน D2 ที่เจาะจง/ภาพรวมอย่างเดียว/ไม่มีเลย และ chunk แยก doc_type
+- หมวดของบางรายการเป็นดุลยพินิจ ติดฟิลด์ `review` ใน `kb_taxonomy.json` ให้ทีมรีวิว · รายการที่ไม่เฉพาะ AD (T1486, T1489, T1490, T1071.004, T1006) ยังรอคำตอบ D2 ข้อ 2
 
 ## 4. งานอุดช่องที่ทำไปแล้ว และวิธีถอน
 

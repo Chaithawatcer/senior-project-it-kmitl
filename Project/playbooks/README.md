@@ -1,7 +1,7 @@
 # คู่มือเขียน KB (`Project/playbooks/`)
 
 ไฟล์นี้ไม่ถูก ingest · กฎทั้งหมดในหน้านี้ถูกบังคับโดย `Project/kb_lint.py` — ผิดกฎแล้ว `01_ingest.py` จะหยุดก่อนแตะ ChromaDB
-ตรวจเองก่อน ingest: `cd Project && python kb_lint.py` · ดูช่องที่ยังไม่มีเนื้อหาหลัง ingest: `python kb_coverage.py --all`
+ตรวจเองก่อน ingest: `cd Project && python kb_lint.py` · ดูช่องที่ยังไม่มีเนื้อหาหลัง ingest: `python kb_coverage.py --all` · ตามหมวดภัยคุกคาม AD: `python kb_coverage.py --by-category`
 
 ## 1. KB มี 3 ส่วน
 
@@ -22,7 +22,7 @@ playbooks/<doc_type>/<TAxxxx_tactic>/<Txxxx_technique>/<file>.md
 - technique ที่อยู่หลาย tactic (เช่น T1078) วางไว้ที่ tactic หลักตาม ATT&CK
 - ชื่อไฟล์: playbook `0x_*.md`, defense `T....*_defense.md`, mitre `t...._mitigations.md` — technique ที่ sub-technique ต่างกันมาก (T1003, T1110, T1556, T1558) แยกไฟล์ defense ตามกลุ่ม sub-technique ได้ ภายในโฟลเดอร์ technique เดียวกัน
 - doc_type ของ chunk อ่านจาก frontmatter และต้องตรงกับโฟลเดอร์บนสุด · `tactic_id`/`tactic_name` ใน metadata อ่านจากชื่อโฟลเดอร์ (แสดงผลเท่านั้น retrieval จับคู่ด้วย technique)
-- เพิ่ม technique ใหม่ฝั่ง mitre: เพิ่มใน `TECHNIQUE_DIR` ของ `gen_mitre_kb.py` (ไฟล์ออกไปที่ `mitre/` อัตโนมัติ)
+- เพิ่ม technique ใหม่ฝั่ง mitre: เพิ่มใน `TECHNIQUE_DIR` ของ `gen_mitre_kb.py` (ไฟล์ออกไปที่ `mitre/` อัตโนมัติ) และเพิ่มหมวดใน `kb_taxonomy.json` (หัวข้อ 2.1)
 
 โครงสร้างปัจจุบัน (2026-10-29):
 
@@ -39,6 +39,21 @@ mitre/TA0006_credential_access/     T1003 T1040 T1110 T1111 T1187 T1528 T1552 T1
                                     (ครบ 36 รายการ TA0006 ของ AD attack surface — ATT&CK v19; T1056.001 ไม่มี MITRE mitigation)
 mitre/TA0008_lateral_movement/      T1021 T1550
 ```
+
+### 2.1 หมวดภัยคุกคาม AD ของ technique
+
+โฟลเดอร์จัดตาม tactic แต่ KB ยังจัดกลุ่มตามภัยคุกคามของ AD อีกแกนหนึ่ง (เช่น "Kerberos Ticket Attacks", "AD CS Abuse") ข้อมูลอยู่ที่ `Project/kb_taxonomy.json` ที่เดียว และ `kb_lint.py` บังคับ:
+
+- **technique ทุกตัวใน `technique_ids` ต้องมีหมวดใน `techniques` ของ `kb_taxonomy.json`** (ใส่ ID ตรงตัว หรือมี parent ของมันอยู่ก็ได้) ไม่มี = lint ล้ม ingest หยุด
+- เพิ่ม technique ใหม่: เพิ่มบรรทัดใน `techniques` ก่อนเขียนไฟล์
+
+  ```json
+  "T1558.003": {"primary": "AD-04", "secondary": [], "d2": true}
+  ```
+- **`primary` = หมวดที่การแก้ตรงนั้นกำจัดต้นเหตุ** (ถ้าเสมอ เลือกหมวดที่ความเสียหายกว้างกว่า) หมวดอื่นที่เกี่ยวข้องใส่ใน `secondary` · รายชื่อหมวดอยู่ใน `categories` (`axis` บอกว่าหมวดนั้นแบ่งด้วยแกนไหน: ต้นเหตุ, ช่วงโจมตี, วิธีแก้, เจ้าของระบบ หรือผลลัพธ์)
+- `d2: true` เฉพาะ technique ในเอกสารขอบเขต `docs/reference/ad-server-techniques-v19.md`: ชุดนี้ต้องตรงกับเอกสารพอดี (lint ตรวจ) เอกสารเปลี่ยนก็แก้ธงตาม
+- ฟิลด์ `review` (ไม่บังคับ) = หมวดที่ยังเป็นดุลยพินิจ รอทีมรีวิว
+- chunk ติด metadata `ad_category` (หมวดหลักของ technique ตัวแรกของ Sub) และ `ad_secondary` อัตโนมัติ · **ใช้รายงานเท่านั้น `/retrieve` ไม่กรองด้วยหมวด** (ผลค้นจับคู่ด้วย technique, phase, doc_type, stance)
 
 ## 3. รูปแบบไฟล์
 
