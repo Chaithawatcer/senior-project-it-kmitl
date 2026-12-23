@@ -20,24 +20,25 @@ doc_type: defense
 > (2) ไม่ให้บัญชี local admin รหัสเดียวกันใช้ข้ามเครื่องได้ (LAPS, deny network logon ของ local account)
 
 ## Phase: preparation
-### Sub: alt_auth_readiness [T1550]
-- **ยืนยันความพร้อมก่อนลงมือ (ไม่แก้ไขระบบในขั้นนี้)**: DC บันทึก Event 4768/4769/4776 และเครื่องปลายทางบันทึก 4624/4648/4672 (Audit Logon, Audit Kerberos Authentication Service), มี EDR/Sysmon (Event 10 การเปิด handle ไปที่ lsass) บน workstation และ server
+### Sub: alt_auth_readiness [T1550] {reactive}
+- **ยืนยันความพร้อมก่อนลงมือ (ไม่แก้ไขระบบในขั้นนี้)**: DC บันทึก Event 4768/4769/4776 และเครื่องปลายทางบันทึก 4624/4648/4672 (Audit Logon, Audit Kerberos Authentication Service), มี Sysmon (Event 10 การเปิด handle ไปที่ lsass) ถ้าติดตั้งไว้ บน workstation และ server
 - มี **baseline ว่าบัญชี admin ใช้ล็อกอินจากเครื่องไหน** (admin workstation/jump host) และรายการ **local admin ที่ใช้รหัสเดียวกันหลายเครื่อง** — ใช้แยก lateral movement ออกจากงานปกติ
-- ยืนยันผู้มีสิทธิ์: AD Admin ที่ disable/reset บัญชีได้ทันที และ EDR admin ที่ isolate เครื่องได้
+- ยืนยันผู้มีสิทธิ์: AD Admin ที่ disable/reset บัญชีได้ทันที และ Network Admin ที่ย้ายเครื่องเข้า VLAN กักกันหรือปิด port ได้
 
 ### Sub: alt_auth_hardening_baseline [T1550] {proactive}
 - ใช้ **LAPS** ให้ local administrator ทุกเครื่องมีรหัสไม่ซ้ำ และตั้ง GPO **"Deny access to this computer from the network"** ให้ `Local account and member of Administrators group` (S-1-5-114) — hash ของ local admin เครื่องหนึ่งใช้กับเครื่องอื่นไม่ได้
 - แยก **tier ของบัญชี admin** (Tier 0 ล็อกอินได้เฉพาะ DC/PAW), เพิ่มบัญชี privileged เข้า **Protected Users** (ไม่ใช้ NTLM, ไม่ cache credential, TGT อายุ 4 ชั่วโมง) และเปิด **Credential Guard** บน workstation
 
 ## Phase: detection_analysis
-### Sub: pass_the_hash_detection [T1550.002]
+### Sub: pass_the_hash_detection [T1550.002] {both}
 - บนเครื่องปลายทาง: **Event 4624 Logon Type 3 ที่ AuthenticationPackage = NTLM** ของบัญชี admin ที่ปกติใช้ Kerberos, หรือ **local admin (RID 500) ล็อกอินข้ามหลายเครื่อง** ในเวลาสั้นจาก host เดียว — ตามด้วย 4672 (special privileges) และ 7045/5145 (`ADMIN$`) ถ้าใช้ PsExec
 - บนเครื่องต้นทาง: **Event 4624 Logon Type 9 (NewCredentials) ที่ LogonProcessName = `seclogo`** คู่กับ 4648 — เป็นลายเซ็นของ `sekurlsa::pth`; Sysmon 10 ที่ process แปลกเปิด lsass ก่อนหน้า
 - บน DC: **Event 4776** (NTLM validation) ของบัญชีสิทธิ์สูงจาก workstation ที่ไม่ใช่เครื่องประจำของบัญชีนั้น
 
-### Sub: pass_the_ticket_detection [T1550.003]
+### Sub: pass_the_ticket_detection [T1550.003] {both}
 - **ticket ถูกใช้จาก IP ที่ไม่ได้ขอ TGT**: Event 4769 ของบัญชีจาก host หนึ่ง โดยไม่มี 4768 ของบัญชีนั้นจาก host เดียวกันก่อนหน้า หรือบัญชีเดียวขอ TGS จากหลาย IP พร้อมกัน
-- บน endpoint: process `Rubeus.exe`/`mimikatz` (คำสั่ง `ptt`, `kerberos::ptt`, `sekurlsa::tickets /export`), ไฟล์ `.kirbi`/`.ccache` ที่ถูกสร้าง และ `klist` ใน session ที่มี ticket ของบัญชีอื่น — Defender for Identity แจ้ง "Suspected identity theft (pass-the-ticket)"
+- บน endpoint: process `Rubeus.exe`/`mimikatz` (คำสั่ง `ptt`, `kerberos::ptt`, `sekurlsa::tickets /export`), ไฟล์ `.kirbi`/`.ccache` ที่ถูกสร้าง และ `klist` ใน session ที่มี ticket ของบัญชีอื่น
+- ก่อนสรุปว่าเป็น Pass-the-Ticket ให้ **เทียบ Client Address ของ 4768/4769/4770 จาก DC ทุกตัว** และตัดกรณีที่ IP เปลี่ยนตามปกติ (DHCP, VPN, NAT) — ถ้าผู้โจมตีใช้ ticket บนเครื่องเดิมที่ขโมยมา IP จะตรงกัน ต้องอาศัยหลักฐานบน endpoint แทน
 
 ### Sub: alt_auth_scope [T1550] {reactive}
 - หา **ต้นทางของ hash/ticket**: เครื่องที่ถูก dump ก่อนหน้า (Sysmon 10 ไป lsass, T1003) และบัญชีที่ credential ค้างอยู่บนเครื่องนั้น — ทุกบัญชีที่เคยล็อกอินบนเครื่องที่ถูก dump ถือว่า hash/ticket หลุด
@@ -45,20 +46,20 @@ doc_type: defense
 
 ## Phase: containment
 ### Sub: alt_auth_containment [T1550] {reactive}
-- **isolate เครื่องต้นทางที่ใช้ hash/ticket** และเครื่องที่ถูก dump หลังเก็บ memory/EDR telemetry
+- **isolate เครื่องต้นทางที่ใช้ hash/ticket** และเครื่องที่ถูก dump (ย้ายเข้า VLAN กักกันหรือปิด port ที่ switch) หลังเก็บ memory (เช่น winpmem) และ Security/Sysmon log
 - **disable หรือระงับบัญชีที่ hash/ticket หลุด** ตามขอบเขตที่สรุปจาก Detection & Analysis — สำหรับ Pass-the-Ticket การ disable ทำให้ KDC ปฏิเสธการขอ TGS ใหม่ ส่วนการ `klist purge` บนเครื่องเราไม่ได้ทำให้ ticket ที่ผู้โจมตีถือไว้ใช้ไม่ได้; ถ้าเป็นบัญชีที่ระบบพึ่ง ให้จำกัดการล็อกอิน (logon hours/workstation) แทนการ disable ระหว่างรอ reset ใน Eradication
 - ถ้าเป็น **local admin รหัสเดียวกันหลายเครื่อง**: ใส่ GPO deny network logon ของ local account (S-1-5-114) เป็นมาตรการฉุกเฉินเพื่อตัด Pass-the-Hash ข้ามเครื่องทันที
 
 ## Phase: eradication
-### Sub: alt_auth_credential_reset [T1550]
+### Sub: alt_auth_credential_reset [T1550] {both}
 - **reset รหัสทุกบัญชีที่ hash/ticket หลุด** — Pass-the-Hash หยุดได้ด้วยการเปลี่ยนรหัสเท่านั้น; บัญชี service ประสาน Application Owner ก่อน
 - local admin: เปลี่ยนรหัสทุกเครื่องผ่าน **LAPS** (`Reset-LapsPassword` หรือบังคับ rotate) แทนการตั้งรหัสใหม่ค่าเดียวกัน
 - ถ้าพบ ticket ที่ไม่ได้ออกจาก DC (Golden/Silver Ticket) ให้หมุน krbtgt/computer account ตามแนวทาง T1558.001/T1558.002
 
-### Sub: alt_auth_artifact_removal [T1550.002, T1550.003]
+### Sub: alt_auth_artifact_removal [T1550.002, T1550.003] {both}
 - ลบ **เครื่องมือและไฟล์ credential** บนเครื่องต้นทางหลังเก็บเป็นหลักฐาน (mimikatz, Rubeus, impacket, ไฟล์ `.kirbi`/`.ccache`/hash dump) และ service/scheduled task ที่ PsExec หรือผู้โจมตีสร้างบนปลายทาง — ถ้ายืนยันความสะอาดไม่ได้ให้ reimage
 
-### Sub: alt_auth_hardening [T1550]
+### Sub: alt_auth_hardening [T1550] {both}
 - เปิด **LAPS** และ deny network logon ของ local account ให้เป็นค่าถาวร, เพิ่มบัญชี privileged เข้า **Protected Users**, เปิด **Credential Guard** บน workstation และ **Restricted Admin / Remote Credential Guard** สำหรับ RDP ของ admin
 - บังคับ **admin tiering** (บัญชี Tier 0 ห้ามล็อกอิน workstation) และเริ่มลด NTLM ทั้งโดเมน (audit แล้วค่อย deny ที่ Tier 0)
 
@@ -67,5 +68,5 @@ doc_type: defense
 - คืนบัญชีที่ disable หลัง reset รหัสแล้ว และคืนเครื่องที่ isolate หลัง reimage/สแกนผ่าน
 - ยืนยันว่า hash เดิมใช้ไม่ได้แล้วจากการเฝ้าระวัง: ไม่มี 4624/4776 ที่สำเร็จของบัญชีที่ reset จากเครื่องผู้โจมตี
 
-### Sub: alt_auth_monitoring [T1550]
+### Sub: alt_auth_monitoring [T1550] {both}
 - ตั้ง alert ถาวรบน **4624 Logon Type 9 + `seclogo`**, **NTLM logon ของบัญชี Tier 0**, **local admin ล็อกอินข้ามหลายเครื่อง** และ **4769 ที่ไม่มี 4768 จาก IP เดียวกัน** และเฝ้าต่ออย่างน้อย 30 วัน

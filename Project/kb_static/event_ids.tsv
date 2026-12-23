@@ -1,0 +1,88 @@
+# ทะเบียน event ID ที่คนตรวจแล้วกับเอกสาร Microsoft / Sysmon — เลขที่ KB อ้างแต่ไม่อยู่ที่นี่ kb_static_check.py จะแจ้ง
+# เลขเดียวกันอยู่ได้หลาย log (เช่น 6 ของ Sysmon กับ WinRM) — คั่นคอลัมน์ด้วย tab
+# id	log	description
+1102	Security	The audit log was cleared
+4624	Security	An account was successfully logged on
+4625	Security	An account failed to log on
+4648	Security	A logon was attempted using explicit credentials
+4656	Security	A handle to an object was requested
+4657	Security	A registry value was modified
+4662	Security	An operation was performed on an object
+4672	Security	Special privileges assigned to new logon
+4673	Security	A privileged service was called
+4688	Security	A new process has been created
+4692	Security	Backup of data protection master key was attempted
+4693	Security	Recovery of data protection master key was attempted
+4697	Security	A service was installed in the system
+4698	Security	A scheduled task was created
+4720	Security	A user account was created
+4723	Security	An attempt was made to change an account's password
+4724	Security	An attempt was made to reset an account's password
+4728	Security	A member was added to a security-enabled global group
+4729	Security	A member was removed from a security-enabled global group
+4732	Security	A member was added to a security-enabled local group
+4733	Security	A member was removed from a security-enabled local group
+4738	Security	A user account was changed
+4739	Security	Domain Policy was changed
+4740	Security	A user account was locked out
+4756	Security	A member was added to a security-enabled universal group
+4757	Security	A member was removed from a security-enabled universal group
+4768	Security	A Kerberos authentication ticket (TGT) was requested
+4769	Security	A Kerberos service ticket was requested
+4770	Security	A Kerberos service ticket was renewed
+4771	Security	Kerberos pre-authentication failed
+4776	Security	The computer attempted to validate the credentials for an account (NTLM)
+4778	Security	A session was reconnected to a Window Station
+4779	Security	A session was disconnected from a Window Station
+4886	Security	Certificate Services received a certificate request
+4887	Security	Certificate Services approved a certificate request and issued a certificate
+5058	Security	Key file operation
+5059	Security	Key migration operation
+5136	Security	A directory service object was modified
+5140	Security	A network share object was accessed
+5145	Security	A network share object was checked to see whether client can be granted desired access
+5379	Security	Credential Manager credentials were read
+8222	Security	Shadow copy has been created
+36	System	KDC encountered a ticket that did not contain a PAC (Microsoft-Windows-Kerberos-Key-Distribution-Center, KB5008380)
+37	System	KDC encountered a ticket without information about the requesting account (Microsoft-Windows-Kerberos-Key-Distribution-Center, KB5008380)
+38	System	KDC encountered a ticket with inconsistent requestor information (Microsoft-Windows-Kerberos-Key-Distribution-Center, KB5008380)
+7045	System	A service was installed in the system (Service Control Manager)
+1644	Directory Service	LDAP search performance (expensive/inefficient search logging)
+2887	Directory Service	Summary of unsigned/clear-text LDAP binds (daily)
+2889	Directory Service	Client performed an unsigned or clear-text LDAP bind
+1149	TerminalServices-RemoteConnectionManager/Operational	User authentication succeeded (RDP)
+6	WinRM/Operational	Creating WSMan Session
+91	WinRM/Operational	Creating WSMan shell on server
+4104	PowerShell/Operational	Script block logging
+1	Sysmon	Process creation
+2	Sysmon	File creation time changed
+3	Sysmon	Network connection
+4	Sysmon	Sysmon service state changed
+5	Sysmon	Process terminated
+6	Sysmon	Driver loaded
+7	Sysmon	Image loaded
+8	Sysmon	CreateRemoteThread
+9	Sysmon	RawAccessRead
+10	Sysmon	ProcessAccess
+11	Sysmon	FileCreate
+12	Sysmon	Registry object added or deleted
+13	Sysmon	Registry value set
+14	Sysmon	Registry key and value renamed
+15	Sysmon	FileCreateStreamHash
+16	Sysmon	Sysmon config state changed
+17	Sysmon	Pipe created
+18	Sysmon	Pipe connected
+19	Sysmon	WmiEventFilter activity
+20	Sysmon	WmiEventConsumer activity
+21	Sysmon	WmiEventConsumerToFilter activity
+22	Sysmon	DNS query
+23	Sysmon	File delete archived
+24	Sysmon	Clipboard change
+25	Sysmon	Process tampering
+26	Sysmon	File delete logged
+27	Sysmon	File block executable
+28	Sysmon	File block shredding
+29	Sysmon	File executable detected
+302	TerminalServices-Gateway	User connected to resource through RD Gateway
+303	TerminalServices-Gateway	User disconnected from resource through RD Gateway
+4794	Security	An attempt was made to set the Directory Services Restore Mode administrator password

@@ -1,0 +1,42 @@
+# ทะเบียนคำสั่งที่คนตรวจแล้วว่ามีจริง — kb_static_check.py ถือว่าคำสั่งที่ไม่อยู่ที่นี่อาจเป็นคำสั่งที่ LLM แต่งขึ้น
+# เพิ่มแถวเมื่อยืนยันจากเอกสารผู้พัฒนาแล้วเท่านั้น (คั่นคอลัมน์ด้วย tab)
+# kind: builtin (มากับ Windows PowerShell) | module:<ชื่อ module> | script (ไฟล์ .ps1 ที่ต้องดาวน์โหลด) | exe | attacker_tool (อ้างถึงเป็นเครื่องมือผู้โจมตี ไม่ใช่ขั้นตอนให้รัน)
+# name	kind	source
+Where-Object	builtin	Microsoft.PowerShell.Core
+Select-Object	builtin	Microsoft.PowerShell.Utility
+Select-String	builtin	Microsoft.PowerShell.Utility
+Format-List	builtin	Microsoft.PowerShell.Utility
+Get-Date	builtin	Microsoft.PowerShell.Utility
+Read-Host	builtin	Microsoft.PowerShell.Utility
+Get-Process	builtin	Microsoft.PowerShell.Management
+Stop-Process	builtin	Microsoft.PowerShell.Management
+Get-ItemProperty	builtin	Microsoft.PowerShell.Management
+Set-ItemProperty	builtin	Microsoft.PowerShell.Management
+Reset-ComputerMachinePassword	builtin	Microsoft.PowerShell.Management (Windows PowerShell 5.1 เท่านั้น ไม่มีใน PowerShell 7)
+Get-Acl	builtin	Microsoft.PowerShell.Security
+Get-Credential	builtin	Microsoft.PowerShell.Security
+Enter-PSSession	builtin	Microsoft.PowerShell.Core
+Get-WinEvent	builtin	Microsoft.PowerShell.Diagnostics
+Get-ScheduledTask	module:ScheduledTasks	Windows
+Unregister-ScheduledTask	module:ScheduledTasks	Windows
+Get-LocalUser	module:Microsoft.PowerShell.LocalAccounts	Windows
+Disable-LocalUser	module:Microsoft.PowerShell.LocalAccounts	Windows
+Get-LocalGroupMember	module:Microsoft.PowerShell.LocalAccounts	Windows
+Get-ADUser	module:ActiveDirectory	RSAT
+Get-ADTrust	module:ActiveDirectory	RSAT
+Disable-ADAccount	module:ActiveDirectory	RSAT
+Set-ADAccountPassword	module:ActiveDirectory	RSAT
+Set-ADAccountControl	module:ActiveDirectory	RSAT
+Add-ADGroupMember	module:ActiveDirectory	RSAT
+Remove-ADGroupMember	module:ActiveDirectory	RSAT
+New-ADServiceAccount	module:ActiveDirectory	RSAT
+Reset-LapsPassword	module:LAPS	Windows LAPS
+Revoke-MgUserSignInSession	module:Microsoft.Graph.Users.Actions	Microsoft Graph PowerShell SDK
+Update-AzureADSSOForest	module:AzureADSSO	Entra Connect (AzureADSSO.psd1)
+Test-PasswordQuality	module:DSInternals	DSInternals (third-party)
+New-KrbtgtKeys	script	Microsoft New-KrbtgtKeys.ps1
+reg	exe	Windows (reg.exe)
+Invoke-Kerberoast	attacker_tool	PowerSploit / Empire
+Add-DomainGroupMember	attacker_tool	PowerView
+Get-Keystrokes	attacker_tool	PowerSploit
+Get-AADIntSyncCredentials	attacker_tool	AADInternals

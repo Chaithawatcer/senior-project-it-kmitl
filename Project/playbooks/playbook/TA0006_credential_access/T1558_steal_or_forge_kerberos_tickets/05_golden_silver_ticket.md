@@ -14,12 +14,12 @@ source_doc: Golden_Silver_Ticket_IR_Playbook_v1
 
 **Lessons learned:** krbtgt hash หลุดเมื่อไรและทางไหน, krbtgt หมุนล่าสุดเมื่อไร, ใครมีสิทธิ์ replication/เข้าถึง DC
 
-**Improvements:** หมุน krbtgt ตามรอบ (เช่นทุก 180 วัน), Tier 0 isolation, บังคับ AES, PAC validation, Defender for Identity
+**Improvements:** หมุน krbtgt ตามรอบ (เช่นทุก 180 วัน), Tier 0 isolation, บังคับ AES, PAC validation, SIEM rule เทียบ 4769 กับ 4768/4770 จาก DC ทุกตัว
 
 ## Phase: preparation
 ### Sub: incident_readiness [T1558.001, T1558.002]
-- **ยืนยันความพร้อมก่อนลงมือ (ไม่แก้ไขระบบในขั้นนี้)**: เข้าถึง Security log ของ **DC ทุกตัว** (4768/4769/4624/4662) และ Defender for Identity ได้ — forged ticket ต้องใช้ log ทุก DC ประกอบกัน; รู้ค่า `MaxTicketAge` ของโดเมนไว้เทียบ
-- มี **รายชื่อ DC/RODC ทั้งหมด**, `repadmin` และ script หมุน krbtgt ของ Microsoft (`New-KrbtgtKeys.ps1`) ที่ทดสอบโหมด simulate แล้ว และมี EDR live response สำหรับเก็บ memory ของเครื่องที่ใช้ ticket
+- **ยืนยันความพร้อมก่อนลงมือ (ไม่แก้ไขระบบในขั้นนี้)**: เข้าถึง Security log ของ **DC ทุกตัว** (4768/4769/4770/4624/4662 ทั้ง success และ failure) และ System log ของ DC (Event 36/37/38 จาก Kerberos-Key-Distribution-Center) ได้ — forged ticket ต้องใช้ log ทุก DC ประกอบกัน; รู้ค่า `MaxTicketAge` (ค่าเริ่มต้น 10 ชม.) และ `MaxRenewAge` (ค่าเริ่มต้น 7 วัน) ของโดเมนไว้เทียบ และ log ย้อนหลังได้ไม่น้อยกว่า `MaxRenewAge`
+- มี **รายชื่อ DC/RODC ทั้งหมด**, `repadmin` และ script หมุน krbtgt ของ Microsoft (`New-KrbtgtKeys.ps1`) ที่ทดสอบโหมด simulate แล้ว และมีเครื่องมือเก็บ memory (เช่น winpmem) สำหรับเก็บ memory ของเครื่องที่ใช้ ticket
 - ยืนยันว่า **CISO/ผู้มีอำนาจพร้อมตัดสินใจ domain-wide reset** และ AD Admin พร้อมดำเนินการ
 
 ### Sub: team_and_communication [T1558.001, T1558.002]
@@ -28,7 +28,10 @@ source_doc: Golden_Silver_Ticket_IR_Playbook_v1
 
 ## Phase: detection_analysis
 ### Sub: forged_ticket_analysis [T1558.001, T1558.002]
-- **Golden Ticket**: Event 4769 ที่ไม่มี 4768 ของบัญชีเดียวกันก่อนหน้าบน DC ใดเลย (TGT ไม่ได้ออกจาก DC), logon ด้วย username ที่ไม่มีอยู่จริงหรือบัญชีที่ถูก disable แต่สำเร็จ, ticket RC4 ทั้งที่บัญชีตั้ง AES, lifetime เกิน `MaxTicketAge` (ดูจาก Defender for Identity/`klist` — ไม่อยู่ใน event)
+- **Golden Ticket**: Event 4769 ที่ไม่มี 4768 ของบัญชีเดียวกันก่อนหน้าบน DC ใดเลย (TGT ไม่ได้ออกจาก DC), logon ด้วย username ที่ไม่มีอยู่จริงหรือบัญชีที่ถูก disable แต่สำเร็จ, ticket RC4 ทั้งที่บัญชีตั้ง AES
+- **ก่อนสรุปว่าไม่มี 4768** ให้ค้น DC ทุกตัวย้อนหลังเท่ากับ `MaxRenewAge` และนับ 4770 (ต่ออายุ ticket) ด้วย และตรวจว่า log ไม่ขาดช่วง — log ที่หายหรือเก็บไม่ครบทำให้ ticket ปกติดูเหมือนปลอม
+- **อายุ ticket ผิดปกติ**: event ไม่บันทึก lifetime โดยตรง ให้ประเมินจาก log ของ DC — บัญชียังขอ 4769 จาก IP เดิมต่อเนื่องเกิน `MaxTicketAge` หลัง 4768/4770 ครั้งล่าสุด แล้วยืนยันด้วย `klist` ใน session ที่สงสัยบนเครื่องนั้น (เทียบ Start Time/End Time)
+- **ความผิดปกติของ PAC** ใน System log ของ DC: Event 36 (ticket ไม่มี PAC), 37 (ไม่มีข้อมูลผู้ขอ), 38 (ข้อมูลผู้ขอไม่ตรงกับบัญชี) — ใช้เป็นสัญญาณประกอบ เพราะ 37 เกิดจากการเปลี่ยนรหัสตามปกติได้ และ ticket ปลอมที่ใส่ PAC ครบจะไม่ทำให้เกิด event เหล่านี้
 - **Silver Ticket**: Event 4624 Logon Type 3 แบบ Kerberos บนเครื่องปลายทางที่ไม่มี 4769 ของ service นั้นบน DC ในช่วงเวลาเดียวกัน (TGS ปลอมไม่ผ่าน DC) — ต้อง scope จาก log ของเครื่อง/service ปลายทาง
 - หา **เครื่องที่ใช้ ticket ปลอม** (IP ใน 4769/4624) และไฟล์ `.kirbi`/`.ccache` บน disk
 
@@ -38,8 +41,8 @@ source_doc: Golden_Silver_Ticket_IR_Playbook_v1
 
 ## Phase: containment
 ### Sub: evidence_preservation [T1558.001, T1558.002]
-- เก็บ **memory ของเครื่องที่ใช้ ticket ปลอม** (ticket อยู่ใน LSASS) และ export ticket ที่ cache อยู่เป็นหลักฐานก่อน purge ผ่าน EDR live response
-- export **Security log ของ DC ทุกตัว** (4768/4769/4624/4662) ช่วงที่สงสัย — forged ticket ไม่มี 4768 ให้เห็น ต้องใช้ log ทุก DC ประกอบกัน
+- เก็บ **memory ของเครื่องที่ใช้ ticket ปลอม** (ticket อยู่ใน LSASS) และ export ticket ที่ cache อยู่เป็นหลักฐานก่อน purge โดยรันเครื่องมือเก็บหลักฐานบนเครื่องนั้นโดยตรง
+- export **Security log ของ DC ทุกตัว** (4768/4769/4770/4624/4662) และ System log ของ DC ช่วงที่สงสัย โดยย้อนหลังอย่างน้อยเท่ากับ `MaxRenewAge` — forged ticket ไม่มี 4768 ให้เห็น ต้องใช้ log ทุก DC ประกอบกัน
 
 ### Sub: short_term [T1558.001, T1558.002]
 1. **Isolate เครื่องที่ใช้ ticket ปลอม** (VLAN กักกัน) หลังเก็บหลักฐาน และ purge Kerberos ticket ของทุก session บนเครื่องนั้น (`klist purge`)
@@ -71,8 +74,10 @@ source_doc: Golden_Silver_Ticket_IR_Playbook_v1
 - reimage เครื่องที่ใช้ ticket ปลอมแล้วคืนเครือข่ายหลังยืนยันสะอาด
 
 ### Sub: validation_monitoring [T1558.001, T1558.002]
-- เฝ้า **4769 ที่ไม่มี 4768 คู่กัน** (Golden), **logon แบบ Kerberos บนเครื่องปลายทางที่ไม่มี 4769 คู่กัน** (Silver), ticket lifetime เกิน policy (Defender for Identity), logon ของบัญชีที่ disable/ไม่มีอยู่จริง ต่ออย่างน้อย 30 วัน — ถ้ายังพบหลัง reset แปลว่ายังมีทางดึง key ใหม่
-- ยืนยันจากการเฝ้าระวังว่าหลังหมุน key แล้วไม่มี ticket ที่ไม่ได้ออกจาก DC ถูกใช้อีก และไม่มี alert forged PAC/ticket จาก Defender for Identity
+- เฝ้า **4769 ที่ไม่มี 4768/4770 คู่กัน** (Golden), **logon แบบ Kerberos บนเครื่องปลายทางที่ไม่มี 4769 คู่กัน** (Silver), บัญชีที่ยังขอ 4769 เกิน `MaxTicketAge` หลัง 4768/4770 ครั้งล่าสุด, Event 36/37/38 ใน System log ของ DC, logon ของบัญชีที่ disable/ไม่มีอยู่จริง ต่ออย่างน้อย 30 วัน — ถ้ายังพบหลัง reset แปลว่ายังมีทางดึง key ใหม่
+- ยืนยันจากการเฝ้าระวังว่าหลังหมุน key แล้วไม่มี ticket ที่ไม่ได้ออกจาก DC ถูกใช้อีก: ไม่มี 4769 สำเร็จที่ไม่มี 4768/4770 รองรับบน DC ทุกตัว
+- ตรวจ **4769 ที่ล้มเหลวหลัง reset krbtgt รอบที่สอง** (เช่น Failure Code 0x1F ที่แปลว่าถอดรหัสไม่ผ่าน): เครื่องปกติที่ถือ ticket เก่าอาจเกิดช่วงสั้นๆ แล้วหายเมื่อขอ TGT ใหม่ แต่ IP หรือบัญชีที่ล้มเหลวซ้ำโดยไม่มี 4768 ใหม่ ให้ตรวจว่ายังมีคนใช้ ticket ปลอมอยู่
+- **ข้อจำกัด**: Silver Ticket ไม่ผ่าน DC การไม่พบสัญญาณใน log ของ DC จึงไม่ยืนยันว่าหมดแล้ว ต้องตรวจ 4624 บนเครื่องปลายทางด้วย
 
 ### Sub: closure [T1558.001, T1558.002]
 - บันทึกเวลา reset krbtgt ทั้งสองรอบ, บัญชีที่ rotate, และกำหนด **รอบการหมุน krbtgt ปกติ** เป็น follow-up ใน policy

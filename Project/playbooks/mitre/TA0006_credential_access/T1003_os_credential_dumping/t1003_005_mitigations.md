@@ -32,7 +32,7 @@ Do not put user or admin domain accounts in the local administrator groups acros
 ### Sub: operating_system_configuration [T1003.005]
 **M1028 — Operating System Configuration**
 
-Consider limiting the number of cached credentials (HKLM\SOFTWARE\Microsoft\Windows NT\Current Version\Winlogon\cachedlogonscountvalue)
+Consider limiting the number of cached credentials (HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon\CachedLogonsCount)
 
 ### Sub: password_policies [T1003.005]
 **M1027 — Password Policies**

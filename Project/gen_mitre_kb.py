@@ -104,6 +104,20 @@ def clean_citations(text: str) -> str:
     return re.sub(r"\s*\(Citation:[^)]*\)", "", text or "").strip()
 
 
+# ชื่อ registry ที่พิมพ์ผิดมาจาก STIX ของ MITRE เอง — แก้ตอนสร้างไฟล์ ไม่อย่างนั้นการ generate ใหม่จะทำให้ผิดซ้ำ
+STIX_TYPOS = {
+    "CurrentC ontrolSet": "CurrentControlSet",
+    "Windows NT\\Current Version\\": "Windows NT\\CurrentVersion\\",
+    "cachedlogonscountvalue": "CachedLogonsCount",
+}
+
+
+def fix_stix_typos(text: str) -> str:
+    for wrong, right in STIX_TYPOS.items():
+        text = text.replace(wrong, right)
+    return text
+
+
 def slug(text: str) -> str:
     return re.sub(r"[^a-zA-Z0-9_-]", "_", text.lower()).strip("_")
 
@@ -200,10 +214,10 @@ def main():
         # ค่อยถอยไปใช้คำอธิบายกลาง
         rows = []
         for m in mitigations:
-            specific = " ".join(clean_citations(r.description) for r in m["relationships"]
+            specific = " ".join(fix_stix_typos(clean_citations(r.description)) for r in m["relationships"]
                                 if getattr(r, "description", None)).strip()
             rows.append((attack.get_attack_id(m["object"].id) or "M????", m["object"].name,
-                         specific or m["object"].description))
+                         specific or fix_stix_typos(m["object"].description)))
         out_file = out_path(tid)
         out_file.parent.mkdir(parents=True, exist_ok=True)
         out_file.write_text(render(tid, tech.name, rows), encoding="utf-8")
